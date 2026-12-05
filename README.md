@@ -1,3 +1,4 @@
+#LIVE LINK :https://careertrack-cp4m-9ddwwjmj7-bavaji12.vercel.app/login
 # CareerTrack – Personal Job Application Manager
 
 A full-stack, production-ready Job Application CRM & Analytics Portal built with React, TypeScript, Vite, Tailwind CSS, Recharts, SheetJS (`xlsx`), React Hook Form + Zod, and Supabase (PostgreSQL, Auth, Storage, Row Level Security).
