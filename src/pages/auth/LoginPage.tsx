@@ -78,6 +78,7 @@ export function LoginPage() {
     <AuthLayout
       title="Sign in to your account"
       subtitle="Track your 2027 placement applications, interviews, and offers."
+      showFounderBranding
     >
       <form onSubmit={handleSubmit(onSubmit)} className="space-y-4" noValidate>
         {serverError && (

@@ -19,6 +19,9 @@ import { ImportExportPage } from '@/pages/ImportExportPage'
 import { InterviewsPage } from '@/pages/InterviewsPage'
 import { ProfilePage } from '@/pages/ProfilePage'
 import { RemindersPage } from '@/pages/RemindersPage'
+import { ResumeManagerPage } from '@/pages/ResumeManagerPage'
+import { JobsPage } from '@/pages/JobsPage'
+import { AutomationPage } from '@/pages/AutomationPage'
 
 export default function App() {
   return (
@@ -51,6 +54,10 @@ export default function App() {
                 <Route path="/analytics" element={<AnalyticsPage />} />
                 <Route path="/import-export" element={<ImportExportPage />} />
                 <Route path="/profile" element={<ProfilePage />} />
+                <Route path="/resumes" element={<ResumeManagerPage />} />
+                <Route path="/jobs" element={<JobsPage />} />
+                <Route path="/job-matches" element={<Navigate to="/jobs" replace />} />
+                <Route path="/automation" element={<AutomationPage />} />
               </Route>
             </Route>
 

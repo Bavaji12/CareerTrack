@@ -58,3 +58,113 @@
 ::-webkit-scrollbar-thumb:hover {
   background: rgba(148, 163, 184, 0.55);
 }
+
+.auth-page-grid {
+  position: absolute;
+  inset: 0;
+  opacity: 0.38;
+  background-image:
+    radial-gradient(circle at 12% 20%, rgba(99, 102, 241, 0.16), transparent 24rem),
+    radial-gradient(circle at 88% 78%, rgba(245, 158, 11, 0.13), transparent 24rem),
+    linear-gradient(rgba(148, 163, 184, 0.08) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(148, 163, 184, 0.08) 1px, transparent 1px);
+  background-size: auto, auto, 32px 32px, 32px 32px;
+  mask-image: linear-gradient(to bottom, black, transparent 92%);
+}
+
+.auth-orb {
+  position: absolute;
+  border-radius: 9999px;
+  filter: blur(1px);
+  pointer-events: none;
+  opacity: 0.7;
+  animation: auth-float 8s ease-in-out infinite;
+}
+
+.auth-orb-one {
+  width: 13rem;
+  height: 13rem;
+  top: -5rem;
+  right: -5rem;
+  background: radial-gradient(circle, rgba(251, 191, 36, 0.32), rgba(251, 191, 36, 0));
+}
+
+.auth-orb-two {
+  width: 11rem;
+  height: 11rem;
+  bottom: -4rem;
+  left: -4rem;
+  background: radial-gradient(circle, rgba(99, 102, 241, 0.24), rgba(99, 102, 241, 0));
+  animation-delay: -3s;
+}
+
+.auth-founder-panel {
+  animation: auth-enter-left 650ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.founder-portrait-wrap {
+  width: 10.5rem;
+  padding: 0.38rem;
+  border-radius: 2rem;
+  background: linear-gradient(145deg, rgba(255, 255, 255, 0.95), rgba(255, 255, 255, 0.28));
+  box-shadow:
+    0 24px 55px -18px rgba(15, 23, 42, 0.42),
+    0 0 40px rgba(251, 191, 36, 0.22);
+  animation: auth-portrait-enter 780ms 120ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.founder-portrait-ring {
+  height: 13.5rem;
+  overflow: hidden;
+  border-radius: 1.55rem;
+  border: 1px solid rgba(255, 255, 255, 0.75);
+  background: #e5e7eb;
+}
+
+@media (min-width: 1024px) {
+  .founder-portrait-wrap {
+    width: 15.5rem;
+  }
+
+  .founder-portrait-ring {
+    height: 19.5rem;
+  }
+}
+
+@media (max-width: 639px) {
+  .founder-portrait-wrap {
+    width: 7.25rem;
+  }
+
+  .founder-portrait-ring {
+    height: 8.75rem;
+  }
+
+  .auth-founder-panel section {
+    padding-top: 1.1rem;
+    padding-bottom: 1.1rem;
+  }
+}
+
+@keyframes auth-enter-left {
+  from { opacity: 0; transform: translateX(-18px); }
+  to { opacity: 1; transform: translateX(0); }
+}
+
+@keyframes auth-portrait-enter {
+  from { opacity: 0; transform: translateY(14px) scale(0.96); }
+  to { opacity: 1; transform: translateY(0) scale(1); }
+}
+
+@keyframes auth-float {
+  0%, 100% { transform: translate3d(0, 0, 0); }
+  50% { transform: translate3d(8px, -10px, 0); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .auth-orb,
+  .auth-founder-panel,
+  .founder-portrait-wrap {
+    animation: none;
+  }
+}

@@ -17,6 +17,10 @@ import {
   Table2,
   Users,
   X,
+  FileText,
+  Search,
+  Bot,
+  Target,
 } from 'lucide-react'
 import { toast } from 'sonner'
 import { Button } from '@/components/ui/Button'
@@ -26,6 +30,11 @@ import { cn } from '@/lib/utils'
 
 const NAV_ITEMS = [
   { label: 'Dashboard', to: '/dashboard', icon: LayoutDashboard },
+  { label: 'My Profile', to: '/profile', icon: Users },
+  { label: 'Resume Manager', to: '/resumes', icon: FileText },
+  { label: 'Find Jobs', to: '/jobs', icon: Search },
+  { label: 'Job Matches', to: '/job-matches', icon: Target },
+  { label: 'Automation', to: '/automation', icon: Bot },
   { label: 'All Applications', to: '/applications', icon: Table2 },
   { label: 'Add Application', to: '/applications/new', icon: PlusCircle },
   { label: 'Interviews', to: '/interviews', icon: Users },

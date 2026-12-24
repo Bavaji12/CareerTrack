@@ -28,6 +28,12 @@ const profileSchema = z.object({
   college: z.string().trim().optional(),
   graduation_batch: z.string().trim().optional(),
   target_role: z.string().trim().optional(),
+  headline: z.string().trim().optional(),
+  location: z.string().trim().optional(),
+  linkedin_url: z.string().trim().optional(),
+  github_url: z.string().trim().optional(),
+  portfolio_url: z.string().trim().optional(),
+  match_threshold: z.number().min(0).max(100).optional(),
 })
 
 type ProfileValues = z.infer<typeof profileSchema>
@@ -65,6 +71,12 @@ export function ProfilePage() {
       college: profile?.college || '',
       graduation_batch: profile?.graduation_batch || '2027',
       target_role: profile?.target_role || 'Software Development Engineer',
+      headline: profile?.headline || '',
+      location: profile?.location || '',
+      linkedin_url: profile?.linkedin_url || '',
+      github_url: profile?.github_url || '',
+      portfolio_url: profile?.portfolio_url || '',
+      match_threshold: profile?.match_threshold ?? 75,
     },
   })
 
@@ -76,6 +88,12 @@ export function ProfilePage() {
         college: profile.college || '',
         graduation_batch: profile.graduation_batch || '2027',
         target_role: profile.target_role || '',
+        headline: profile.headline || '',
+        location: profile.location || '',
+        linkedin_url: profile.linkedin_url || '',
+        github_url: profile.github_url || '',
+        portfolio_url: profile.portfolio_url || '',
+        match_threshold: profile.match_threshold ?? 75,
       })
     }
   }, [profile, profileForm])
@@ -94,6 +112,12 @@ export function ProfilePage() {
       college: values.college || '',
       graduation_batch: values.graduation_batch || '2027',
       target_role: values.target_role || '',
+      headline: values.headline || '',
+      location: values.location || '',
+      linkedin_url: values.linkedin_url || '',
+      github_url: values.github_url || '',
+      portfolio_url: values.portfolio_url || '',
+      match_threshold: values.match_threshold ?? 75,
     })
 
     if (error) {
@@ -214,6 +238,36 @@ export function ProfilePage() {
                 placeholder="e.g. Software Development Engineer"
                 {...profileForm.register('target_role')}
               />
+            </div>
+
+            <div>
+              <Label htmlFor="headline">Professional Headline</Label>
+              <Input id="headline" placeholder="Full Stack Developer" {...profileForm.register('headline')} />
+            </div>
+
+            <div>
+              <Label htmlFor="location">Current Location</Label>
+              <Input id="location" placeholder="City, Country" {...profileForm.register('location')} />
+            </div>
+
+            <div>
+              <Label htmlFor="linkedin_url">LinkedIn URL</Label>
+              <Input id="linkedin_url" placeholder="https://linkedin.com/in/..." {...profileForm.register('linkedin_url')} />
+            </div>
+
+            <div>
+              <Label htmlFor="github_url">GitHub URL</Label>
+              <Input id="github_url" placeholder="https://github.com/..." {...profileForm.register('github_url')} />
+            </div>
+
+            <div>
+              <Label htmlFor="portfolio_url">Portfolio URL</Label>
+              <Input id="portfolio_url" placeholder="https://..." {...profileForm.register('portfolio_url')} />
+            </div>
+
+            <div>
+              <Label htmlFor="match_threshold">Job Match Threshold (%)</Label>
+              <Input id="match_threshold" type="number" min="0" max="100" {...profileForm.register('match_threshold', { valueAsNumber: true })} />
             </div>
 
             <div className="sm:col-span-2 flex justify-end pt-2">

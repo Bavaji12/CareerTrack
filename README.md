@@ -1,50 +1,140 @@
-#LIVE LINK :https://careertrack-cp4m-9ddwwjmj7-bavaji12.vercel.app/login
-# CareerTrack – Personal Job Application Manager
+# CareerTrack
 
-A full-stack, production-ready Job Application CRM & Analytics Portal built with React, TypeScript, Vite, Tailwind CSS, Recharts, SheetJS (`xlsx`), React Hook Form + Zod, and Supabase (PostgreSQL, Auth, Storage, Row Level Security).
+CareerTrack is a React and Supabase personal career management application for tracking applications, interviews, assessments, reminders, resumes, discovered jobs, and transparent job matches.
 
-## Features
+## Stack
 
-- **Authentication & Security**:
-  - Register, Login, Remember Me, Forgot Password, Reset Password, Logout.
-  - Profile & Settings: update profile info, change password, light/dark theme, and account deletion with confirmation.
-  - Strict Supabase Row Level Security (RLS) on all 7 tables and private Storage bucket (`careertrack-documents`).
-- **Dynamic Dashboard**:
-  - 14 real-time summary cards computed from database records.
-  - 7 interactive Recharts visualizations (by month, source, company, job role, status distribution, selection vs rejection, interview progress).
-- **Excel-Like Applications Table**:
-  - Search, multi-filter (status, source, category, work mode), sorting, pagination, customizable columns, duplicate detection, and inline status editing.
-  - Immutable `application_status_history` timeline on every status change.
-- **Interview, Assessment & Reminder Tracking**:
-  - Multi-round interview logging (questions asked, topics, feedback, next round).
-  - Assessment tracking (platform, score, total marks, topics, result).
-  - Priority-based reminders with overdue highlighting.
-- **Company Dossier & File Management**:
-  - Complete per-application details page with activity timeline, recruiter info, and secure document uploads (Resumes, JDs, Offer Letters, etc.).
-- **Import / Export & Analytics**:
-  - Import from `.xlsx`, `.xls`, or `.csv` with preview and duplicate detection.
-  - Export to Excel or CSV.
-  - Conversion rates, portal effectiveness, and monthly trends.
+- React 19, TypeScript, Vite
+- Tailwind CSS
+- React Router
+- Supabase Auth, PostgreSQL, Storage, Edge Functions, RLS
+- Recharts
+- SheetJS
+- PDF.js and Mammoth for resume text extraction
 
-## Setup Instructions
+## Setup
 
-1. **Install dependencies**:
+1. Install dependencies:
    ```bash
    npm install
    ```
-
-2. **Create a Supabase Project**:
-   - Create a new project at [supabase.com](https://supabase.com).
-   - Open the **SQL Editor** in your Supabase dashboard and run the entire [`supabase/schema.sql`](./supabase/schema.sql) script. This creates all 7 tables, indexes, triggers, RLS policies, and the `careertrack-documents` storage bucket.
-
-3. **Configure Environment Variables**:
-   - Copy `.env.example` to `.env`:
-     ```bash
-     cp .env.example .env
-     ```
-   - Fill in your `VITE_SUPABASE_URL` and `VITE_SUPABASE_ANON_KEY` from **Project Settings -> API** in Supabase.
-
-4. **Run the Development Server**:
+2. Copy `.env.example` to `.env` and configure `VITE_SUPABASE_URL` and `VITE_SUPABASE_ANON_KEY`.
+3. In Supabase SQL Editor, run `supabase/schema.sql`, then run `supabase/migrations/20261224_careertrack_upgrade.sql`.
+4. Run the app:
    ```bash
    npm run dev
    ```
+
+## Supabase authentication
+
+The application uses password authentication plus Supabase email confirmation and password-reset links. Do not mix it with OTP or magic-link flows.
+
+Configure in Supabase **Authentication -> Providers -> Email**:
+
+- Enable email/password.
+- Enable email confirmation.
+- Add the deployed login URL to redirect URLs.
+- Add `https://<host>/reset-password` as a password recovery redirect.
+- Use custom SMTP for production email reliability.
+
+### Resend custom SMTP
+
+Create an API key in Resend and configure Supabase **Project Settings -> Auth -> SMTP Settings**:
+
+| Setting | Value |
+|---|---|
+| Host | `smtp.resend.com` |
+| Port | `465` (recommended) or `587` |
+| Username | `resend` |
+| Password | Resend API key |
+| Sender email | A verified domain sender, for example `CareerTrack <noreply@your-domain.com>` |
+| Sender name | `CareerTrack` |
+
+Never put `RESEND_API_KEY`, Supabase service-role keys, or SMTP passwords in `VITE_*` variables.
+
+## Database migrations
+
+The upgrade migration is additive and preserves existing records. It adds resume versions, profile detail structures, jobs, matches, preferences, automation settings, run logs, application attempts, indexes, RLS policies, and the private `careertrack-resumes` storage bucket.
+
+Apply migrations after the original schema. Existing RLS remains enabled and private user records remain separated by `auth.uid()`.
+
+## Resume parsing
+
+PDF and DOCX uploads are validated at 10 MB or less. Extraction runs in the browser for immediate review. A server-side Supabase Edge Function is provided for optional AI-assisted extraction:
+
+```bash
+supabase functions deploy parse-resume --no-verify-jwt
+supabase secrets set GEMINI_API_KEY=your_key
+```
+
+The function requires an authenticated Supabase session and only accepts resume text for extraction. It instructs the provider not to fabricate missing resume information. The frontend never receives or stores the provider key.
+
+## Job discovery
+
+The app provides authorized source links and permits users to add externally discovered jobs manually. The UI does not scrape portals or bypass login, CAPTCHA, anti-bot controls, or user consent. LinkedIn, Naukri, Indeed, Internshala, and Unstop integrations require the platform's own approved API/feed or OAuth integration.
+
+Set `JOB_DISCOVERY_API_KEY` only in Edge Function secrets. Add a scheduling policy with Supabase cron or `pg_cron` for the provided `scheduled-job-discovery` function.
+
+## Job matching
+
+The transparent local matcher compares verified user skills with required job skills and location evidence. It calculates:
+
+- 70 points for the required-skill ratio
+- 20 points for location compatibility
+- 10 points for jobs with an explicit requirements section
+
+The default threshold is 75%. Missing evidence is reported as unknown or requiring review, not fabricated eligibility.
+
+## Application automation
+
+Supported modes are:
+
+- Review before submit
+- Manual application with tracker prefilling
+- Automatic submission only through an explicitly authorized integration
+
+CareerTrack never claims external submission unless the platform confirms it. CAPTCHA, OTP, login, and final-consent steps return control to the user.
+
+See `docs/job-automation-limitations.md`.
+
+## Environment variables
+
+Frontend variables:
+
+```text
+VITE_SUPABASE_URL
+VITE_SUPABASE_ANON_KEY
+```
+
+Backend Edge Function secrets:
+
+```text
+SUPABASE_URL
+SUPABASE_ANON_KEY
+SUPABASE_SERVICE_ROLE_KEY
+GEMINI_API_KEY
+RESEND_API_KEY
+JOB_DISCOVERY_API_KEY
+CRON_SECRET
+```
+
+The service-role key must never be placed in Vite or committed to source control.
+
+## Validation
+
+```bash
+npm run build
+npm run lint
+npm run dev
+```
+
+## Test checklist
+
+- Registration, email confirmation, login, logout, forgot password, and password reset.
+- Resend countdown, loading, duplicate prevention, Supabase rate-limit messages, network errors, and expired links.
+- PDF and DOCX uploads, invalid MIME types, 10 MB limit, text extraction, and manual review.
+- Resume version upload/download/delete and master-profile saving.
+- Job filtering, duplicate prevention, saved jobs, match calculation, and application preparation.
+- Application duplicate detection, status history, failure/retry, and audit records.
+- RLS cross-user access checks for profiles, resumes, jobs, preferences, matches, automation runs, and attempts.
+- Secret scan for service-role, SMTP, AI, and job API keys in frontend code.

@@ -91,8 +91,107 @@ export interface Profile {
   college: string
   graduation_batch: string
   target_role: string
+  headline?: string
+  location?: string
+  linkedin_url?: string
+  github_url?: string
+  portfolio_url?: string
+  match_threshold?: number
   created_at: string
   updated_at: string
+}
+
+export interface ResumeVersion {
+  id: string
+  user_id: string
+  name: string
+  kind: 'Original' | 'Master' | 'Tailored'
+  file_name: string
+  file_type: string
+  file_size: number
+  storage_path: string
+  extracted_text: string
+  parsed_profile: Record<string, unknown>
+  is_master: boolean
+  created_at: string
+  updated_at: string
+}
+
+export interface DiscoveredJob {
+  id: string
+  user_id: string
+  external_job_id: string
+  title: string
+  company: string
+  location: string
+  work_mode: string
+  job_type: string
+  salary: string
+  experience: string
+  required_skills: string[]
+  preferred_skills: string[]
+  description: string
+  deadline: string | null
+  application_url: string
+  source_platform: string
+  discovered_at: string
+  saved: boolean
+  created_at: string
+  updated_at: string
+}
+
+export interface JobMatchResult {
+  id: string
+  user_id: string
+  job_id: string
+  score: number
+  matching_skills: string[]
+  missing_skills: string[]
+  eligibility_status: string
+  reasons: string[]
+  preparation_topics: string[]
+  transparent_breakdown: Record<string, unknown>
+  created_at: string
+  updated_at: string
+}
+
+export interface JobPreference {
+  id: string
+  user_id: string
+  preferred_locations: string[]
+  preferred_categories: string[]
+  preferred_skills: string[]
+  employment_types: string[]
+  work_modes: string[]
+  salary_expectation: string
+  match_threshold: number
+  schedule: 'Daily' | 'Twice daily' | 'Weekly'
+  enabled: boolean
+  created_at: string
+  updated_at: string
+}
+
+export interface AutomationSetting {
+  id: string
+  user_id: string
+  mode: 'automatic' | 'review' | 'manual'
+  enabled: boolean
+  default_resume_id: string | null
+  min_match_threshold: number
+  created_at: string
+  updated_at: string
+}
+
+export interface AutomationRun {
+  id: string
+  user_id: string
+  status: string
+  jobs_discovered: number
+  jobs_matched: number
+  jobs_attempted: number
+  error: string
+  started_at: string
+  completed_at: string | null
 }
 
 export interface Application {

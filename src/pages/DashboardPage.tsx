@@ -36,6 +36,7 @@ import { useAuth } from '@/contexts/AuthContext'
 import { fetchApplications, fetchAssessments, fetchInterviews, fetchReminders } from '@/lib/api'
 import { formatDate, getErrorMessage, isOverdue } from '@/lib/utils'
 import type { Application, Assessment, Interview, Reminder } from '@/types/database'
+import { supabase } from '@/lib/supabase'
 
 const CHART_COLORS = [
   '#6366f1',
@@ -49,11 +50,14 @@ const CHART_COLORS = [
 ]
 
 export function DashboardPage() {
-  const { user } = useAuth()
+  const { user, profile } = useAuth()
   const [applications, setApplications] = React.useState<Application[]>([])
   const [interviews, setInterviews] = React.useState<Interview[]>([])
   const [assessments, setAssessments] = React.useState<Assessment[]>([])
   const [reminders, setReminders] = React.useState<Reminder[]>([])
+  const [discoveredCount, setDiscoveredCount] = React.useState(0)
+  const [savedCount, setSavedCount] = React.useState(0)
+  const [matchingCount, setMatchingCount] = React.useState(0)
   const [loading, setLoading] = React.useState(true)
   const [error, setError] = React.useState('')
 
@@ -66,13 +70,18 @@ export function DashboardPage() {
       fetchInterviews(user.id),
       fetchAssessments(user.id),
       fetchReminders(user.id),
+      supabase.from('discovered_jobs').select('id,saved',{ count:'exact' }).eq('user_id', user.id),
+      supabase.from('job_match_results').select('id',{ count:'exact' }).eq('user_id', user.id).gte('score', profile?.match_threshold ?? 75),
     ])
-      .then(([apps, ints, asses, rems]) => {
+      .then(([apps, ints, asses, rems, discovered, matches]) => {
         if (!active) return
         setApplications(apps)
         setInterviews(ints)
         setAssessments(asses)
         setReminders(rems)
+        setDiscoveredCount(discovered.count || 0)
+        setSavedCount((discovered.data || []).filter((job) => job.saved).length)
+        setMatchingCount(matches.count || 0)
       })
       .catch((err) => {
         if (!active) return
@@ -84,7 +93,7 @@ export function DashboardPage() {
     return () => {
       active = false
     }
-  }, [user])
+  }, [user, profile?.match_threshold])
 
   // Dynamic summary counts from real database records
   const stats = React.useMemo(() => {
@@ -121,6 +130,9 @@ export function DashboardPage() {
     const waiting = countStatus(['Waiting for Response'])
 
     return [
+      { label: 'Discovered Jobs', value: discoveredCount, icon: Briefcase, color: 'text-indigo-600 bg-indigo-50 dark:bg-indigo-950/60 dark:text-indigo-400' },
+      { label: 'Saved Jobs', value: savedCount, icon: Briefcase, color: 'text-fuchsia-600 bg-fuchsia-50 dark:bg-fuchsia-950/60 dark:text-fuchsia-400' },
+      { label: 'Matching Jobs', value: matchingCount, icon: Sparkles, color: 'text-cyan-600 bg-cyan-50 dark:bg-cyan-950/60 dark:text-cyan-400' },
       { label: 'Total Applications', value: total, icon: Briefcase, color: 'text-indigo-600 bg-indigo-50 dark:bg-indigo-950/60 dark:text-indigo-400' },
       { label: 'Applications Submitted', value: submitted, icon: Send, color: 'text-sky-600 bg-sky-50 dark:bg-sky-950/60 dark:text-sky-400' },
       { label: 'Assessments Received', value: assessmentsReceived, icon: ClipboardCheck, color: 'text-violet-600 bg-violet-50 dark:bg-violet-950/60 dark:text-violet-400' },
@@ -136,7 +148,7 @@ export function DashboardPage() {
       { label: 'On Hold', value: onHold, icon: PauseCircle, color: 'text-stone-600 bg-stone-100 dark:bg-stone-800 dark:text-stone-300' },
       { label: 'Waiting for Response', value: waiting, icon: Clock, color: 'text-yellow-600 bg-yellow-50 dark:bg-yellow-950/60 dark:text-yellow-400' },
     ]
-  }, [applications, interviews, assessments])
+  }, [applications, interviews, assessments, discoveredCount, savedCount, matchingCount])
 
   // Charts data
   const byMonth = React.useMemo(() => {

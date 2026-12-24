@@ -19,6 +19,14 @@ type ForgotFormValues = z.infer<typeof forgotSchema>
 export function ForgotPasswordPage() {
   const [serverError, setServerError] = React.useState('')
   const [sent, setSent] = React.useState(false)
+  const [resetEmail, setResetEmail] = React.useState('')
+  const [resendSeconds, setResendSeconds] = React.useState(0)
+
+  React.useEffect(() => {
+    if (resendSeconds <= 0) return
+    const timer = window.setInterval(() => setResendSeconds((seconds) => Math.max(0, seconds - 1)), 1000)
+    return () => window.clearInterval(timer)
+  }, [resendSeconds])
 
   const {
     register,
@@ -40,11 +48,34 @@ export function ForgotPasswordPage() {
     })
 
     if (error) {
-      setServerError(error.message)
+      const message = error.message.toLowerCase()
+      if (message.includes('rate') || message.includes('too many')) {
+        setServerError('Too many verification attempts. Please try again later.')
+      } else if (message.includes('network') || message.includes('fetch')) {
+        setServerError('Network error. Please check your connection and retry.')
+      } else {
+        setServerError(error.message)
+      }
       return
     }
 
+    setResetEmail(values.email)
+    setResendSeconds(60)
     setSent(true)
+    toast.success('Password reset instructions sent to your email.')
+  }
+
+  const resendReset = async () => {
+    if (!resetEmail || resendSeconds > 0) return
+    setServerError('')
+    const { error } = await supabase.auth.resetPasswordForEmail(resetEmail, {
+      redirectTo: `${window.location.origin}/reset-password`,
+    })
+    if (error) {
+      setServerError(error.message)
+      return
+    }
+    setResendSeconds(60)
     toast.success('Password reset instructions sent to your email.')
   }
 
@@ -52,6 +83,7 @@ export function ForgotPasswordPage() {
     <AuthLayout
       title="Reset your password"
       subtitle="Enter your registered email and we'll send you a secure reset link."
+      showFounderBranding
     >
       {sent ? (
         <div className="space-y-4">
@@ -70,6 +102,10 @@ export function ForgotPasswordPage() {
               Back to Login
             </Button>
           </Link>
+          <Button type="button" variant="outline" className="w-full" disabled={resendSeconds > 0} onClick={resendReset}>
+            {resendSeconds > 0 ? `Resend reset link in ${resendSeconds}s` : 'Resend reset link'}
+          </Button>
+          {serverError && <p className="text-center text-sm text-red-600 dark:text-red-400">{serverError}</p>}
         </div>
       ) : (
         <form onSubmit={handleSubmit(onSubmit)} className="space-y-4" noValidate>

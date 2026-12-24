@@ -34,6 +34,15 @@ export function RegisterPage() {
   const [showPassword, setShowPassword] = React.useState(false)
   const [serverError, setServerError] = React.useState('')
   const [successMessage, setSuccessMessage] = React.useState('')
+  const [registeredEmail, setRegisteredEmail] = React.useState('')
+  const [resendSeconds, setResendSeconds] = React.useState(0)
+  const [resending, setResending] = React.useState(false)
+
+  React.useEffect(() => {
+    if (resendSeconds <= 0) return
+    const timer = window.setInterval(() => setResendSeconds((seconds) => Math.max(0, seconds - 1)), 1000)
+    return () => window.clearInterval(timer)
+  }, [resendSeconds])
 
   const {
     register,
@@ -91,6 +100,8 @@ export function RegisterPage() {
       toast.success('Account created successfully! Welcome to CareerTrack.')
       navigate('/dashboard', { replace: true })
     } else {
+      setRegisteredEmail(values.email)
+      setResendSeconds(60)
       setSuccessMessage(
         'Registration successful! Please check your email inbox to confirm your account, then sign in.'
       )
@@ -98,10 +109,36 @@ export function RegisterPage() {
     }
   }
 
+  const resendVerification = async () => {
+    if (!registeredEmail || resendSeconds > 0 || resending) return
+    setResending(true)
+    setServerError('')
+    const { error } = await supabase.auth.resend({
+      type: 'signup',
+      email: registeredEmail,
+    })
+    setResending(false)
+    if (error) {
+      const message = error.message.toLowerCase()
+      if (message.includes('rate') || message.includes('too many')) {
+        setServerError('Too many verification attempts. Please try again later.')
+      } else if (message.includes('network') || message.includes('fetch')) {
+        setServerError('Network error. Please check your connection and retry.')
+      } else {
+        setServerError(error.message)
+      }
+      return
+    }
+    setResendSeconds(60)
+    setSuccessMessage('Verification email sent successfully.')
+    toast.success('Verification email sent successfully.')
+  }
+
   return (
     <AuthLayout
       title="Create your CareerTrack account"
       subtitle="Start organizing your job applications, interviews, and offers."
+      showFounderBranding
     >
       {successMessage ? (
         <div className="space-y-4">
@@ -115,6 +152,24 @@ export function RegisterPage() {
           <Link to="/login" className="block">
             <Button className="w-full">Go to Login</Button>
           </Link>
+          <div className="text-center">
+            <Button
+              type="button"
+              variant="outline"
+              className="w-full"
+              disabled={resendSeconds > 0 || resending}
+              onClick={resendVerification}
+            >
+              {resending
+                ? 'Resending...'
+                : resendSeconds > 0
+                  ? `Resend verification email in ${resendSeconds}s`
+                  : 'Resend verification email'}
+            </Button>
+            {serverError && (
+              <p className="mt-2 text-sm text-red-600 dark:text-red-400">{serverError}</p>
+            )}
+          </div>
         </div>
       ) : (
         <form onSubmit={handleSubmit(onSubmit)} className="space-y-4" noValidate>
