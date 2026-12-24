@@ -1,4 +1,5 @@
 import { Briefcase } from 'lucide-react'
+import founderPhoto from '@/assets/founder-bavaji.jpg'
 
 export function FounderAuthBranding() {
   return (
@@ -22,7 +23,7 @@ export function FounderAuthBranding() {
         <div className="founder-portrait-wrap mt-5 lg:mt-7">
           <div className="founder-portrait-ring">
             <img
-              src="/images/founder-bavaji.jpg"
+              src={founderPhoto}
               alt="Bavaji, Founder of CareerTrack"
               className="h-full w-full object-cover object-top"
             />
