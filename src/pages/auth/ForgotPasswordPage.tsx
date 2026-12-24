@@ -9,6 +9,7 @@ import { AuthLayout } from '@/components/auth/AuthLayout'
 import { Button } from '@/components/ui/Button'
 import { Input, Label } from '@/components/ui/FormControls'
 import { isSupabaseConfigured, supabase } from '@/lib/supabase'
+import { getAppUrl } from '@/lib/appUrl'
 
 const forgotSchema = z.object({
   email: z.string().trim().email('Please enter a valid email address'),
@@ -44,7 +45,7 @@ export function ForgotPasswordPage() {
     }
 
     const { error } = await supabase.auth.resetPasswordForEmail(values.email, {
-      redirectTo: `${window.location.origin}/reset-password`,
+      redirectTo: `${getAppUrl()}/reset-password`,
     })
 
     if (error) {
@@ -69,7 +70,7 @@ export function ForgotPasswordPage() {
     if (!resetEmail || resendSeconds > 0) return
     setServerError('')
     const { error } = await supabase.auth.resetPasswordForEmail(resetEmail, {
-      redirectTo: `${window.location.origin}/reset-password`,
+      redirectTo: `${getAppUrl()}/reset-password`,
     })
     if (error) {
       setServerError(error.message)

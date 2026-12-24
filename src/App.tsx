@@ -22,6 +22,7 @@ import { RemindersPage } from '@/pages/RemindersPage'
 import { ResumeManagerPage } from '@/pages/ResumeManagerPage'
 import { JobsPage } from '@/pages/JobsPage'
 import { AutomationPage } from '@/pages/AutomationPage'
+import { AuthCallbackPage } from '@/pages/auth/AuthCallbackPage'
 
 export default function App() {
   return (
@@ -37,6 +38,7 @@ export default function App() {
             </Route>
 
             {/* Password recovery callback */}
+              <Route path="/auth/callback" element={<AuthCallbackPage />} />
             <Route path="/reset-password" element={<ResetPasswordPage />} />
 
             {/* Protected App Routes */}

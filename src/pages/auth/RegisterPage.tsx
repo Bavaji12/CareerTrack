@@ -9,6 +9,7 @@ import { AuthLayout } from '@/components/auth/AuthLayout'
 import { Button } from '@/components/ui/Button'
 import { Input, Label } from '@/components/ui/FormControls'
 import { isSupabaseConfigured, supabase } from '@/lib/supabase'
+import { getAppUrl } from '@/lib/appUrl'
 
 const registerSchema = z
   .object({
@@ -74,7 +75,7 @@ export function RegisterPage() {
         data: {
           full_name: values.fullName,
         },
-        emailRedirectTo: `${window.location.origin}/login`,
+        emailRedirectTo: `${getAppUrl()}/auth/callback?confirmed=1`,
       },
     })
 

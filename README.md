@@ -1,5 +1,7 @@
 # CareerTrack
 
+Live application: https://careertrack-by-bavaji.vercel.app/login
+
 CareerTrack is a React and Supabase personal career management application for tracking applications, interviews, assessments, reminders, resumes, discovered jobs, and transparent job matches.
 
 ## Stack
@@ -18,7 +20,7 @@ CareerTrack is a React and Supabase personal career management application for t
    ```bash
    npm install
    ```
-2. Copy `.env.example` to `.env` and configure `VITE_SUPABASE_URL` and `VITE_SUPABASE_ANON_KEY`.
+2. Copy `.env.example` to `.env` and configure `VITE_SUPABASE_URL`, `VITE_SUPABASE_ANON_KEY`, and `VITE_APP_URL=https://careertrack-by-bavaji.vercel.app`.
 3. In Supabase SQL Editor, run `supabase/schema.sql`, then run `supabase/migrations/20261224_careertrack_upgrade.sql`.
 4. Run the app:
    ```bash
@@ -33,8 +35,10 @@ Configure in Supabase **Authentication -> Providers -> Email**:
 
 - Enable email/password.
 - Enable email confirmation.
-- Add the deployed login URL to redirect URLs.
-- Add `https://<host>/reset-password` as a password recovery redirect.
+- Set the Site URL to `https://careertrack-by-bavaji.vercel.app`.
+- Add `https://careertrack-by-bavaji.vercel.app/auth/callback` to allowed redirect URLs.
+- Add `https://careertrack-by-bavaji.vercel.app/reset-password` as a password recovery redirect.
+- For local development only, also add `http://localhost:5173/auth/callback` and `http://localhost:5173/reset-password`.
 - Use custom SMTP for production email reliability.
 
 ### Resend custom SMTP
