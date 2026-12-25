@@ -45,13 +45,28 @@ jobs:
       - name: Install root dependencies
         run: npm ci
 
-      - name: Create disposable base-schema migration
-        run: cp supabase/schema.sql supabase/migrations/00000000000000_disposable_test_base.sql
+      - name: Start fresh local Supabase stack
+        run: supabase start
 
-      - name: Start and migrate fresh local Supabase stack
+      - name: Apply complete migration chain in compatibility order
         run: |
-          supabase start
-          supabase db reset --local --no-seed
+          set -euo pipefail
+          database_url="postgresql://postgres:postgres@127.0.0.1:54322/postgres"
+          psql "$database_url" --no-psqlrc --set=ON_ERROR_STOP=1 --file supabase/schema.sql
+          for migration in \
+            supabase/migrations/20261224_careertrack_upgrade.sql \
+            supabase/migrations/20261224000100_careertrack_upgrade.sql \
+            supabase/migrations/20261224000200_agent_campaigns.sql \
+            supabase/migrations/20261224000300_external_integrations.sql \
+            supabase/migrations/20261224000400_application_execution.sql \
+            supabase/migrations/20261224000500_scheduled_discovery_reliability.sql \
+            supabase/migrations/20261224000600_application_execution_replay_protection.sql \
+            supabase/migrations/20261224000700_gmail_review_and_function_hardening.sql \
+            supabase/migrations/20261224000800_application_submission_evidence.sql \
+            supabase/migrations/20261224000900_application_submission_attestation.sql; do
+            echo "Applying $migration"
+            psql "$database_url" --no-psqlrc --set=ON_ERROR_STOP=1 --file "$migration"
+          done
 
       - name: Run repository tests and frontend checks
         run: |
