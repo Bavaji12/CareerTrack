@@ -45,28 +45,43 @@ jobs:
       - name: Install root dependencies
         run: npm ci
 
-      - name: Start fresh local Supabase stack
-        run: supabase start
+      - name: Prepare an isolated Supabase workspace without migrations
+        run: node scripts/supabase-ci-workspace.mjs prepare
 
-      - name: Apply complete migration chain in compatibility order
+      - name: Start a fresh Supabase stack before staging migrations
+        run: supabase --workdir "$CAREERTRACK_SUPABASE_WORKDIR" start
+
+      - name: Stage the full migration chain in the isolated workspace
+        run: node scripts/supabase-ci-workspace.mjs stage
+
+      - name: Apply migrations through the Supabase CLI
+        run: supabase --workdir "$CAREERTRACK_SUPABASE_WORKDIR" migration up --local
+
+      - name: Verify the Supabase migration history and base schema
+        env:
+          CAREERTRACK_TEST_DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:54322/postgres
         run: |
           set -euo pipefail
-          database_url="postgresql://postgres:postgres@127.0.0.1:54322/postgres"
-          psql "$database_url" --no-psqlrc --set=ON_ERROR_STOP=1 --file supabase/schema.sql
-          for migration in \
-            supabase/migrations/20261224_careertrack_upgrade.sql \
-            supabase/migrations/20261224000100_careertrack_upgrade.sql \
-            supabase/migrations/20261224000200_agent_campaigns.sql \
-            supabase/migrations/20261224000300_external_integrations.sql \
-            supabase/migrations/20261224000400_application_execution.sql \
-            supabase/migrations/20261224000500_scheduled_discovery_reliability.sql \
-            supabase/migrations/20261224000600_application_execution_replay_protection.sql \
-            supabase/migrations/20261224000700_gmail_review_and_function_hardening.sql \
-            supabase/migrations/20261224000800_application_submission_evidence.sql \
-            supabase/migrations/20261224000900_application_submission_attestation.sql; do
-            echo "Applying $migration"
-            psql "$database_url" --no-psqlrc --set=ON_ERROR_STOP=1 --file "$migration"
-          done
+          expected="$CAREERTRACK_SUPABASE_WORKDIR/expected-migration-versions.txt"
+          actual="$CAREERTRACK_SUPABASE_WORKDIR/actual-migration-versions.txt"
+          psql -X -qAt -v ON_ERROR_STOP=1 "$CAREERTRACK_TEST_DATABASE_URL" \
+            -c 'SELECT version FROM supabase_migrations.schema_migrations ORDER BY version' > "$actual"
+          diff -u "$expected" "$actual"
+
+          profiles_exist="$(psql -X -qAt -v ON_ERROR_STOP=1 "$CAREERTRACK_TEST_DATABASE_URL" \
+            -c "SELECT to_regclass('public.profiles') IS NOT NULL")"
+          [ "$profiles_exist" = "t" ] ||
+            { echo "::error::Base schema did not create public.profiles."; exit 1; }
+
+          resume_trigger_count="$(psql -X -qAt -v ON_ERROR_STOP=1 "$CAREERTRACK_TEST_DATABASE_URL" \
+            -c "SELECT count(*) FROM pg_catalog.pg_trigger t JOIN pg_catalog.pg_class c ON c.oid = t.tgrelid JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace WHERE n.nspname = 'public' AND t.tgname = 'trg_resume_versions_updated_at' AND NOT t.tgisinternal")"
+          [ "$resume_trigger_count" = "1" ] ||
+            { echo "::error::Expected one resume-version update trigger, got $resume_trigger_count."; exit 1; }
+
+          attestation_table_exists="$(psql -X -qAt -v ON_ERROR_STOP=1 "$CAREERTRACK_TEST_DATABASE_URL" \
+            -c "SELECT to_regclass('public.application_submission_attestations') IS NOT NULL")"
+          [ "$attestation_table_exists" = "t" ] ||
+            { echo "::error::Migration 009 did not create its attestation table."; exit 1; }
 
       - name: Run repository tests and frontend checks
         run: |
@@ -375,3 +390,7 @@ jobs:
             '
 
           docker compose --file workers/application-browser-worker/deploy/docker-compose.yml down --volumes --remove-orphans
+
+      - name: Stop and remove the isolated Supabase workspace
+        if: always()
+        run: node scripts/supabase-ci-workspace.mjs cleanup

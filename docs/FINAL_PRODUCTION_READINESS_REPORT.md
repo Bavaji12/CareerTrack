@@ -4,18 +4,22 @@
 
 **NO-GO**
 
-Local unit/build/typecheck checks pass. Hosted verification was started but
-failed while applying the migration chain. The later hosted tests, Docker
-image builds, and mTLS runtime probes were skipped, and local Docker runtime
-verification remains unavailable.
+The latest local correction isolates the Supabase project in `$RUNNER_TEMP`,
+starts it with no application migrations present, then stages and applies the
+complete chain with `supabase migration up --local`. Local tests, build, lint,
+worker typecheck, and four PostgreSQL suites pass. Supabase CLI startup and
+Docker/mTLS runtime checks remain unverified because neither Supabase CLI nor
+Docker is installed on this host. The correction has not been published or
+run on GitHub-hosted infrastructure.
 
 ## 1. Worktree and branch
 
 - Branch: `main`
-- Published commit: `17b840cbd3f463ba52ed7664cbcfad82a7934436`
+- Published commit: `34e076697e9e15aa2407b4af666f9db1d0dceaac`
 - Published file count: 106
-- Hosted workflow run: https://github.com/Bavaji12/CareerTrack/actions/runs/51733672005
-- Follow-up CI ordering fix and regression test are local and uncommitted pending owner approval.
+- Original hosted workflow run: https://github.com/Bavaji12/CareerTrack/actions/runs/51733672005
+- Follow-up hosted workflow run: https://github.com/Bavaji12/CareerTrack/actions/runs/51735646466
+- The migration-order correction was published in commit `34e076697e9e15aa2407b4af666f9db1d0dceaac`; a further local CI correction is uncommitted.
 - No deployment or production database operation was performed.
 - `.env.local` is ignored by `.gitignore` and contains no private key file.
 - `.env.local` variable names were inspected without exposing values; only
@@ -37,7 +41,7 @@ areas remain in place:
 The application should not be deployed until the external runtime and database
 checks listed below pass.
 
-## 3. Files changed for the remaining CI hardening
+## 3. Published security hardening
 
 - `.github/workflows/security-verification.yml`
   - Generates a temporary CA and leaf certificates.
@@ -52,31 +56,40 @@ checks listed below pass.
 
 No migration was added or modified during this release phase.
 
+The latest unpublished migration-bootstrap correction is a separate four-path
+change set listed in Section 10; it isolates startup and never renames source
+migrations in the checkout.
+
 ## 4. Verification results
 
 | Check | Status | Evidence |
 |---|---|---|
-| Published package | PASS | Exact 106-file approved inventory committed and pushed to `main` at `17b840cbd3f463ba52ed7664cbcfad82a7934436`. |
-| Follow-up worktree/whitespace | PASS | Three local follow-up files; `git diff --check` clean. Nothing staged. |
+| Initial published package | PASS | Exact 106-path approved inventory committed and pushed to `main` at `17b840cbd3f463ba52ed7664cbcfad82a7934436`. |
+| Published migration-order correction | PASS | Commit `34e076697e9e15aa2407b4af666f9db1d0dceaac` contains only the three owner-approved paths. |
+| Current follow-up worktree/whitespace | PASS | Four intended paths: workflow, workspace helper, migration regression test, and this report. `git diff --check` clean; nothing staged. |
 | Secret scan | PASS locally | No private-key/token patterns or credential files; `.env.local` is ignored and excluded. |
-| Workflow YAML parse | PASS | Published workflow parsed and ran on GitHub; local ordered-migration update also parses. |
-| Root tests | PASS | Latest local run: 45 passed, 0 failed, 0 skipped. |
+| Workflow YAML parse | PASS | PyYAML 6.0.5 parsed the current workflow; the published version also ran on GitHub. |
+| Root tests | PASS | Latest local run: 47 passed, 0 failed, 0 skipped. |
 | Frontend build | PASS | Vite production build completed; 3,255 modules transformed. |
 | Frontend lint | PASS | Completed with existing React warnings. |
 | Worker typecheck | PASS | `tsc --noEmit` completed successfully. |
-| Worker tests | PASS with Docker-dependent skip | 27 passed, 1 skipped; Docker Compose unavailable. |
+| Worker tests | PASS with Docker-dependent skip | Latest local run: 27 passed, 1 skipped; Docker Compose unavailable. |
 | PostgreSQL migrations | PASS on disposable PostgreSQL | Base schema and migrations 001–009 applied successfully to PostgreSQL 17. |
 | PostgreSQL required suites | PASS on disposable PostgreSQL | Re-run for this report: scheduler 1/1, replay 1/1, attestation 1/1, Gmail 1/1; 4 passed total, 0 failed, 0 skipped. |
 | Fresh ordered migration-chain check | PASS | On a new disposable local PostgreSQL database, applied `schema.sql`, legacy migration, and migrations 001–009 in order; confirmed one resume update trigger, zero duplicate triggers, and the migration 009 attestation table, then dropped the test database. |
-| Migration-order regression / negative control | PASS | Root test checks all ten migration filenames against the directory, the base-schema-first order, fail-fast `psql` loop, and explicit legacy-first sequence. The published failing workflow lacks the required step, so it fails the guard. |
+| Migration-order regression / negative control | PASS | Root tests exercise isolated workspace creation, base/legacy/001–009 order, future timestamped migration order, exact-once content copying, repeat staging, source preservation, cleanup after failure, and rejection of the previous workflow shape. |
+| Isolated Supabase workspace helper | PASS | Migration regression file: 4/4 tests passed, including three bootstrap cases; the source migration directory is never modified. |
+| Fresh Supabase CLI startup / migration history | NOT VERIFIED | `supabase` and Docker are unavailable locally. The updated hosted workflow has not run. PostgreSQL execution is not equivalent to Supabase CLI startup. |
 | Docker/Compose | NOT VERIFIED | Docker Desktop installation failed; Docker and Docker Compose commands are unavailable. |
-| Hosted GitHub Actions | FAIL | Run [51733672005](https://github.com/Bavaji12/CareerTrack/actions/runs/51733672005) failed in `Start and migrate fresh local Supabase stack`; the ordered migration fix is local and uncommitted. |
-| Hosted disposable migration step | FAIL | Timestamped migrations 001–009 ran before the 8-digit legacy migration; the latter failed with `trigger "trg_resume_versions_updated_at" ... already exists` (SQLSTATE 42710). |
-| Hosted repository tests/build/lint | NOT VERIFIED | Skipped after migration failure. |
-| Hosted PostgreSQL integration suites | NOT VERIFIED | Skipped after migration failure. |
-| Hosted Docker image builds and Compose validation | NOT VERIFIED | Skipped after migration failure. |
-| Hosted Docker/mTLS runtime probes | NOT VERIFIED | Skipped; no runtime probe executed in this run. |
-| Full Supabase CLI stack | FAIL | `supabase start` succeeded; migration application failed as described above. |
+| Hosted GitHub Actions | FAIL | Run [51735646466](https://github.com/Bavaji12/CareerTrack/actions/runs/51735646466) failed during Supabase startup; see the earlier [51733672005](https://github.com/Bavaji12/CareerTrack/actions/runs/51733672005) failure below. |
+| Hosted setup steps | PASS | Run 51735646466 successfully checked out the commit, installed Node 24, Supabase CLI 2.84.2, PostgreSQL client, and root npm dependencies. |
+| First hosted migration attempt | FAIL | Run 51733672005 applied timestamped migrations 001–009 before the legacy migration; the legacy migration failed on duplicate trigger `trg_resume_versions_updated_at` (SQLSTATE 42710). |
+| Second hosted migration attempt | FAIL | Run 51735646466: `supabase start` auto-applied migration `20261224000100_careertrack_upgrade.sql` before the workflow's explicit application step and failed because `public.profiles` did not exist (SQLSTATE 42P01). The ordered `psql` step did not execute. |
+| Hosted repository tests/build/lint | NOT VERIFIED | Skipped after Supabase startup failed in run 51735646466. |
+| Hosted PostgreSQL integration suites | NOT VERIFIED | Skipped after Supabase startup failed in run 51735646466. |
+| Hosted Docker image builds and Compose validation | NOT VERIFIED | Skipped after Supabase startup failed in run 51735646466. |
+| Hosted Docker/mTLS runtime probes | NOT VERIFIED | Skipped; no runtime probe executed in either hosted run. |
+| Full Supabase CLI stack | NOT VERIFIED | Run 51735646466 failed before this isolated-workspace correction existed. The new workflow has not run on hosted infrastructure. |
 | Remote migration history | BLOCKED | Requires owner-approved remote project access. |
 
 ## 5. PostgreSQL requirements
@@ -88,10 +101,9 @@ The required npm suites are:
 - `test:submission-attestation-postgres`
 - `test:gmail-postgres`
 
-PostgreSQL 17 was installed locally on the D: drive and a disposable
-Supabase-compatible auth/storage harness was created only in the local
-Postgres server. The base schema and the complete migration chain 001–009
-were applied successfully.
+PostgreSQL 17.12 is available locally on the D: drive. The four required
+integration suites were rerun against the local disposable PostgreSQL endpoint
+`127.0.0.1:54322`; no production database was accessed.
 
 Required-mode execution passed:
 
@@ -100,7 +112,7 @@ Required-mode execution passed:
 - `npm run test:submission-attestation-postgres`: 1 passed, 0 failed, 0 skipped.
 - `npm run test:gmail-postgres`: 1 passed, 0 failed, 0 skipped.
 
-Exact local invocation:
+Exact local invocation (PowerShell):
 
 ```powershell
 $env:PATH = 'D:\PostgreSQL17\bin;' + $env:PATH
@@ -117,8 +129,9 @@ The Gmail integration suite was corrected to expect migration 009's
 `finish_application_execution_task(uuid,uuid,text,integer,jsonb)` signature
 instead of migration 007's replaced signature.
 
-This is a disposable PostgreSQL 17 migration/integration verification, not a
-full Supabase container-stack verification.
+Results for this task: all four suites passed, 1/1 each, 4 passed total,
+0 failed, 0 skipped. This is PostgreSQL integration verification, not a full
+Supabase container-stack or CLI migration-history verification.
 
 Only disposable local PostgreSQL at `127.0.0.1:54322` was accessed; no
 production database was accessed.
@@ -131,7 +144,7 @@ sudo apt-get update
 sudo apt-get install --yes postgresql-client
 ```
 
-GitHub Actions already installs these prerequisites in
+GitHub Actions installs the PostgreSQL client and Supabase CLI in
 `.github/workflows/security-verification.yml`.
 
 ## 6. Docker and mTLS runtime status
@@ -142,6 +155,11 @@ error `4294967291` and Docker/Compose did not become available. Current
 `docker --version` and `docker compose version` checks fail because the
 `docker` command is not installed/on PATH. WSL is currently disabled and the
 C: drive has approximately 0.1 GB free.
+
+The hosted workflow also includes synthetic mTLS and network probes, but those
+steps have not executed in either recorded hosted run. Docker Desktop
+installation on this host failed; `docker` and `supabase` are unavailable.
+PostgreSQL CLI access is available on D:.
 
 The CI workflow is designed to:
 
@@ -156,9 +174,27 @@ The CI workflow is designed to:
 9. Clean containers and temporary material on exit.
 
 Hosted run [51733672005](https://github.com/Bavaji12/CareerTrack/actions/runs/51733672005)
-started `supabase start` successfully, then failed in migration reset before
-the Docker image build or runtime-probe steps. Therefore, no hosted Docker or
-mTLS probe executed. The local Docker engine is also unavailable.
+failed on duplicate trigger creation. After publishing the explicit `psql`
+ordering correction, run [51735646466](https://github.com/Bavaji12/CareerTrack/actions/runs/51735646466)
+failed earlier: `supabase start` automatically applied migration 001 before
+the workflow could run its explicit migration step, and `public.profiles` did
+not exist. No downstream tests, Docker image builds, or mTLS probes executed.
+The latest local correction no longer mutates the checkout or relies on an
+exit trap to restore historical migration files. It makes a disposable project
+under `$RUNNER_TEMP` containing the config, schema, and functions but no
+migrations; starts that clean Supabase stack; then copies the schema to a
+first migration and aliases the legacy migration only inside that isolated
+project. It applies the resulting ordered chain using the supported
+`supabase migration up --local` command, checks the database migration history
+against the exact generated version manifest, confirms `public.profiles` and
+the expected single resume trigger, and removes the disposable project with an
+`if: always()` cleanup step. The helper also cleans after its own setup/staging
+errors; runner cancellation cannot corrupt checkout files, and GitHub's
+ephemeral runner discards any remaining temporary workspace.
+
+This correction is covered by local helper and workflow regression tests but
+has not been executed by Supabase CLI or hosted CI. No mTLS runtime or
+container-isolation result can be inferred from the local unit tests.
 
 ## 7. Migration compatibility
 
@@ -182,28 +218,42 @@ sorted the 8-digit `20261224_careertrack_upgrade.sql` after the 14-digit
 timestamped migrations, so migration 001 created update triggers before the
 legacy migration attempted to create the same triggers again.
 
-The local, uncommitted workflow correction applies `supabase/schema.sql` and
-then the legacy migration followed by migrations 001–009 using `psql` in an
-explicit order. The full 11-file SQL sequence executed successfully in a new
-disposable PostgreSQL 17 database using a Supabase-compatible auth/storage
-harness. The duplicate-trigger check returned one `trg_resume_versions_updated_at`
-and zero duplicate triggers. The test database was dropped afterward. This
-does not verify Supabase CLI migration-history bookkeeping or a full Supabase
-container stack.
+The published `psql` ordering correction did not prevent Supabase startup from
+auto-applying migrations first. The current correction withholds all
+application migrations during startup, then stages a base-schema migration
+(`00000000000000_disposable_test_base.sql`), a temporary legacy alias
+(`20261223000000_careertrack_legacy.sql`), and the original timestamped
+migrations 001–009 in an isolated `$RUNNER_TEMP` project. Thus base schema
+precedes dependent SQL, legacy precedes migration 001, and later
+timestamped migrations remain chronologically sorted. Historical source
+filenames and bytes are left unchanged. The explicit Supabase CLI
+`migration up --local` operation records and applies each staged version once.
+Local tests verify ordering, exact-once copying, idempotent staging, future
+migration ordering, source preservation, failure cleanup, and a negative
+control for the prior startup workflow. Actual CLI startup/history verification
+remains NOT VERIFIED.
 
-The regression test verifies that all ten migration files exist and appear
-once in the ordered workflow list, that the base schema runs first, and that
-the loop invokes `psql` with `ON_ERROR_STOP`. A negative-control check against
-the published failing workflow confirmed its old step name is absent and its
-`supabase db reset` path would fail the regression guard. YAML parsing and the
-root test suite (45/45) pass locally; the corrected workflow has not run on
-GitHub. Remote history compatibility remains owner-verified only.
+Separately, the full SQL sequence previously executed successfully in a new
+disposable PostgreSQL 17 database using a Supabase-compatible auth/storage
+harness. The duplicate-trigger check returned one
+`trg_resume_versions_updated_at` and zero duplicate triggers; the test
+database was dropped afterward. This does not verify Supabase CLI migration
+history bookkeeping or a full Supabase container stack.
+
+Latest local regression results: root suite 47/47; migration regression file
+4/4 (three bootstrap cases and one migration 009 case); worker typecheck
+passed; worker suite 27 passed, 1 Docker-dependent test skipped; and all four
+PostgreSQL integration suites passed 1/1 each. YAML parsing and
+`git diff --check` passed. These results verify the helper and workflow
+structure but not Supabase CLI execution, Docker isolation, host firewall
+behavior, or remote migration history.
+Remote history compatibility remains owner-verified only.
 
 ## 8. Remaining external dependencies
 
 - Docker Engine or Docker Desktop with WSL2/Compose support.
 - A full Supabase container stack for hosted-equivalent migration execution.
-- Owner approval before publishing the local follow-up CI fix.
+- Fresh owner approval before publishing the current four-file CI correction.
 - A successful hosted workflow run with Docker/mTLS probes actually executed.
 - Owner-approved remote migration-history reconciliation.
 - Real Vercel, Supabase, SMTP and worker secrets when deployment is authorized.
@@ -230,21 +280,18 @@ publishing). The two inventories below are the exact commit contents.
 `.env.local` was ignored and excluded. No private-key/certificate artifacts
 or credential-token patterns were found in the published package.
 
-After the hosted failure, three follow-up files were modified locally:
+After the second hosted failure, the local correction now contains exactly
+four paths:
 
 - `.github/workflows/security-verification.yml`
+- `scripts/supabase-ci-workspace.mjs`
 - `tests/applicationSubmissionMigration.test.ts`
 - `docs/FINAL_PRODUCTION_READINESS_REPORT.md`
 
-These follow-up changes are not staged, committed, or pushed. They require
-owner approval before publishing and rerunning hosted verification.
-
-The earlier summary of “4 files changed, +111/-39” does not match the Git
-worktree. At the start of this audit, `git diff --stat` showed three modified
-paths, +111/-36; there were zero staged and zero untracked paths. No fourth
-changed file exists in the current status, and the earlier summary overcounts
-deletions by three. The current follow-up remains limited to the three paths
-listed above.
+These changes are not staged, committed, or pushed. They require fresh owner
+approval before publishing and rerunning hosted verification. The new script
+is an intentional untracked source file, not a generated artifact. The
+four-file list above is the complete approval set for this correction.
 
 Ignored entries reported by Git: `.env.local`, `.vercel/`, `dist/`,
 `node_modules/`, `supabase/.temp/`, and
