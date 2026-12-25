@@ -6,6 +6,22 @@ import test from 'node:test'
 const databaseUrl = process.env.CAREERTRACK_TEST_DATABASE_URL
 const allowLocalTestDatabase = process.env.CAREERTRACK_ALLOW_LOCAL_POSTGRES_INTEGRATION === '1'
 const requirePostgresIntegration = process.env.CAREERTRACK_REQUIRE_POSTGRES_INTEGRATION === '1'
+const serviceOnlyRpcSignatures = [
+  'public.claim_agent_tasks(text,integer)',
+  'public.consume_oauth_state(text)',
+  'public.claim_connected_account_sync(uuid,text,integer,text)',
+  'public.record_gmail_message(uuid,text,text,text,timestamp with time zone,text,uuid,text,text,jsonb)',
+  'public.disconnect_gmail_account(uuid,boolean)',
+  'public.claim_application_execution_tasks(text,integer)',
+  'public.request_application_execution(uuid,uuid,uuid,uuid,boolean,text)',
+  'public.approve_application_execution(uuid,uuid)',
+  'public.authorize_application_execution_submission(uuid,uuid,text)',
+  'public.finish_application_execution_task(uuid,uuid,text,integer,jsonb)',
+  'public.claim_scheduled_job_discovery(uuid,uuid,integer)',
+  'public.complete_scheduled_job_discovery(uuid,uuid,boolean)',
+  'public.create_scheduled_campaign(uuid,uuid,uuid[],integer,integer,text,text)',
+  'public.claim_application_execution_nonce(uuid,uuid,text,uuid,timestamp with time zone)',
+]
 
 function runPsql(sql: string) {
   return spawnSync(
@@ -64,33 +80,68 @@ test('Gmail database recording remains unlinked and cannot update application st
 
   const signature = 'public.record_gmail_message(uuid,text,text,text,timestamp with time zone,text,uuid,text,text,jsonb)'
   assert.equal(execute(`SELECT to_regprocedure('${signature}') IS NOT NULL;`), 't')
-  assert.equal(execute(`
-    SELECT count(*) = 14
-       AND bool_and(
-         has_function_privilege('service_role', privileged_function.signature, 'EXECUTE')
-         AND NOT has_function_privilege('authenticated', privileged_function.signature, 'EXECUTE')
-         AND NOT has_function_privilege('anon', privileged_function.signature, 'EXECUTE')
-         AND owner.rolsuper
-       )
-    FROM unnest(ARRAY[
-      'public.claim_agent_tasks(text,integer)',
-      'public.consume_oauth_state(text)',
-      'public.claim_connected_account_sync(uuid,text,integer,text)',
-      'public.record_gmail_message(uuid,text,text,text,timestamp with time zone,text,uuid,text,text,jsonb)',
-      'public.disconnect_gmail_account(uuid,boolean)',
-      'public.claim_application_execution_tasks(text,integer)',
-      'public.request_application_execution(uuid,uuid,uuid,uuid,boolean,text)',
-      'public.approve_application_execution(uuid,uuid)',
-      'public.authorize_application_execution_submission(uuid,uuid,text)',
-      'public.finish_application_execution_task(uuid,uuid,text,integer,jsonb)',
-      'public.claim_scheduled_job_discovery(uuid,uuid,integer)',
-      'public.complete_scheduled_job_discovery(uuid,uuid,boolean)',
-      'public.create_scheduled_campaign(uuid,uuid,uuid[],integer,integer,text,text)',
-      'public.claim_application_execution_nonce(uuid,uuid,text,uuid,timestamp with time zone)'
-    ]::text[]) AS privileged_function(signature)
-    JOIN pg_proc function_row ON function_row.oid = privileged_function.signature::regprocedure
-    JOIN pg_roles owner ON owner.oid = function_row.proowner;
-  `), 't', 'Service-only RPCs must be superuser-owned, executable by service_role, and denied to user-facing roles.')
+  const signaturesSql = `ARRAY[${serviceOnlyRpcSignatures.map((item) => `'${item}'`).join(',')}]::text[]`
+  const privilegeRows = execute(`
+    SELECT concat_ws('|',
+      privileged_function.signature,
+      owner.rolname,
+      EXISTS (
+        SELECT 1
+        FROM aclexplode(COALESCE(function_row.proacl, acldefault('f', function_row.proowner))) acl
+        WHERE acl.grantee = 0 AND acl.privilege_type = 'EXECUTE'
+      )::text,
+      has_function_privilege('anon', function_row.oid, 'EXECUTE')::text,
+      has_function_privilege('authenticated', function_row.oid, 'EXECUTE')::text,
+      has_function_privilege('service_role', function_row.oid, 'EXECUTE')::text
+    )
+    FROM unnest(${signaturesSql}) AS privileged_function(signature)
+    JOIN pg_proc function_row ON function_row.oid = to_regprocedure(privileged_function.signature)
+    JOIN pg_roles owner ON owner.oid = function_row.proowner
+    ORDER BY privileged_function.signature;
+  `).split(/\r?\n/).map((line) => {
+    const [
+      functionSignature,
+      owner,
+      publicExecute,
+      anonExecute,
+      authenticatedExecute,
+      serviceRoleExecute,
+    ] = line.split('|')
+    return {
+      signature: functionSignature,
+      owner,
+      publicExecute,
+      anonExecute,
+      authenticatedExecute,
+      serviceRoleExecute,
+    }
+  })
+  assert.equal(
+    privilegeRows.length,
+    serviceOnlyRpcSignatures.length,
+    'Every expected service-only RPC must exist exactly once.',
+  )
+
+  const migrationRole = execute('SELECT current_user;')
+  assert.ok(
+    !['anon', 'authenticated', 'service_role'].includes(migrationRole),
+    'The migration owner must not be a caller role.',
+  )
+  for (const rpc of privilegeRows) {
+    assert.equal(rpc.owner, migrationRole, `${rpc.signature} must remain owned by the migration role.`)
+    assert.equal(rpc.publicExecute, 'false', `${rpc.signature} must not grant EXECUTE to PUBLIC.`)
+    assert.equal(rpc.anonExecute, 'false', `${rpc.signature} must not grant EXECUTE to anon.`)
+    assert.equal(
+      rpc.authenticatedExecute,
+      'false',
+      `${rpc.signature} must not grant EXECUTE to authenticated.`,
+    )
+    assert.equal(
+      rpc.serviceRoleExecute,
+      'true',
+      `${rpc.signature} must grant EXECUTE to service_role.`,
+    )
+  }
   assert.equal(execute(`
     SELECT bool_and(
       EXISTS (
@@ -103,17 +154,33 @@ test('Gmail database recording remains unlinked and cannot update application st
     WHERE prosecdef
       AND pronamespace = 'public'::regnamespace;
   `), 't', 'All public SECURITY DEFINER functions must use the hardened search path.')
-  const unauthorizedRpc = runPsql(`
-    SET ROLE authenticated;
-    SET request.jwt.claim.role = 'service_role';
-    SELECT * FROM public.record_gmail_message(
-      '00000000-0000-4000-8000-000000000000', 'forged-message',
-      'Untrusted', 'spoof@example.test', now(), 'application_confirmation',
-      NULL, '', NULL, '{}'::jsonb
-    );
-  `)
-  assert.notEqual(unauthorizedRpc.status, 0, 'The authenticated role must not execute the Gmail RPC.')
-  assert.match(unauthorizedRpc.stderr, /permission denied/i)
+  for (const unauthorizedRole of ['anon', 'authenticated']) {
+    const unauthorizedRpc = runPsql(`
+      SET ROLE ${unauthorizedRole};
+      SELECT current_user;
+      SET request.jwt.claim.role = 'service_role';
+      SELECT * FROM public.record_gmail_message(
+        '00000000-0000-4000-8000-000000000000', 'forged-message',
+        'Untrusted', 'spoof@example.test', now(), 'application_confirmation',
+        NULL, '', NULL, '{}'::jsonb
+      );
+    `)
+    assert.notEqual(
+      unauthorizedRpc.status,
+      0,
+      `The ${unauthorizedRole} role must not execute the Gmail RPC.`,
+    )
+    assert.equal(
+      unauthorizedRpc.stdout.trim(),
+      unauthorizedRole,
+      `The test connection must successfully assume the ${unauthorizedRole} role before the RPC call.`,
+    )
+    assert.match(
+      unauthorizedRpc.stderr,
+      /permission denied for function record_gmail_message/i,
+      `The ${unauthorizedRole} RPC call must fail at the function EXECUTE check.`,
+    )
+  }
 
   const userId = randomUUID()
   const applicationId = randomUUID()

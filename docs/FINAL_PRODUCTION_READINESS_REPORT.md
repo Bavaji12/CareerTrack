@@ -4,22 +4,28 @@
 
 **NO-GO**
 
-The latest local correction isolates the Supabase project in `$RUNNER_TEMP`,
-starts it with no application migrations present, then stages and applies the
-complete chain with `supabase migration up --local`. Local tests, build, lint,
-worker typecheck, and four PostgreSQL suites pass. Supabase CLI startup and
-Docker/mTLS runtime checks remain unverified because neither Supabase CLI nor
-Docker is installed on this host. The correction has not been published or
-run on GitHub-hosted infrastructure.
+The published Supabase bootstrap correction was verified by hosted run
+[51738985155](https://github.com/Bavaji12/CareerTrack/actions/runs/51738985155):
+startup and all 11 migrations passed. The run then failed in the Gmail
+PostgreSQL suite because an assertion incorrectly required the migration
+function owner to be a superuser. Supabase demotes its migration `postgres`
+role, so the `owner.rolsuper` conjunct is false by design. The hosted assertion
+combined that check with ACL checks, so the log did not report each ACL
+separately. The local follow-up separates ownership and each EXECUTE grant,
+and proves `anon` and `authenticated` can assume their database roles but
+cannot execute the RPC, even with a forged service-role JWT claim. This local
+correction has not been published or rerun on hosted infrastructure. Production
+remains **NO-GO**; Docker/mTLS probes were skipped after the Gmail failure.
 
 ## 1. Worktree and branch
 
 - Branch: `main`
-- Published commit: `34e076697e9e15aa2407b4af666f9db1d0dceaac`
+- Published commit: `5174eb297ce7c20497a459204714ed57759b70cd`
 - Published file count: 106
 - Original hosted workflow run: https://github.com/Bavaji12/CareerTrack/actions/runs/51733672005
 - Follow-up hosted workflow run: https://github.com/Bavaji12/CareerTrack/actions/runs/51735646466
-- The migration-order correction was published in commit `34e076697e9e15aa2407b4af666f9db1d0dceaac`; a further local CI correction is uncommitted.
+- Latest hosted workflow run: https://github.com/Bavaji12/CareerTrack/actions/runs/51738985155
+- The migration-bootstrap correction was published in commit `5174eb297ce7c20497a459204714ed57759b70cd`; the Gmail test/report follow-up is local and uncommitted.
 - No deployment or production database operation was performed.
 - `.env.local` is ignored by `.gitignore` and contains no private key file.
 - `.env.local` variable names were inspected without exposing values; only
@@ -56,40 +62,43 @@ checks listed below pass.
 
 No migration was added or modified during this release phase.
 
-The latest unpublished migration-bootstrap correction is a separate four-path
-change set listed in Section 10; it isolates startup and never renames source
-migrations in the checkout.
+The current local follow-up changes only
+`tests/integration/gmailManualReview.postgres.test.ts` and this report. It
+does not change migrations or weaken the service-role authorization model.
 
 ## 4. Verification results
 
 | Check | Status | Evidence |
 |---|---|---|
 | Initial published package | PASS | Exact 106-path approved inventory committed and pushed to `main` at `17b840cbd3f463ba52ed7664cbcfad82a7934436`. |
-| Published migration-order correction | PASS | Commit `34e076697e9e15aa2407b4af666f9db1d0dceaac` contains only the three owner-approved paths. |
-| Current follow-up worktree/whitespace | PASS | Four intended paths: workflow, workspace helper, migration regression test, and this report. `git diff --check` clean; nothing staged. |
-| Secret scan | PASS locally | No private-key/token patterns or credential files; `.env.local` is ignored and excluded. |
+| Published Supabase bootstrap correction | PASS | Commit `5174eb297ce7c20497a459204714ed57759b70cd` contains the four approved workflow/bootstrap paths. |
+| Current local follow-up worktree | PASS | Only `tests/integration/gmailManualReview.postgres.test.ts` and this report are changed; nothing staged. |
+| Secret scan | PASS locally | No private-key/token patterns or credential files in the current diff; `.env.local` is ignored and excluded. |
 | Workflow YAML parse | PASS | PyYAML 6.0.5 parsed the current workflow; the published version also ran on GitHub. |
 | Root tests | PASS | Latest local run: 47 passed, 0 failed, 0 skipped. |
 | Frontend build | PASS | Vite production build completed; 3,255 modules transformed. |
 | Frontend lint | PASS | Completed with existing React warnings. |
 | Worker typecheck | PASS | `tsc --noEmit` completed successfully. |
-| Worker tests | PASS with Docker-dependent skip | Latest local run: 27 passed, 1 skipped; Docker Compose unavailable. |
+| Worker tests | PASS with Docker-dependent skip | Current local run: 27 passed, 1 skipped; the Compose isolation runtime assertion is unavailable without Docker Compose. |
 | PostgreSQL migrations | PASS on disposable PostgreSQL | Base schema and migrations 001–009 applied successfully to PostgreSQL 17. |
-| PostgreSQL required suites | PASS on disposable PostgreSQL | Re-run for this report: scheduler 1/1, replay 1/1, attestation 1/1, Gmail 1/1; 4 passed total, 0 failed, 0 skipped. |
+| PostgreSQL required suites | PASS on disposable PostgreSQL | Current rerun: scheduler 1/1, replay 1/1, attestation 1/1, Gmail 1/1; 4 passed total, 0 failed, 0 skipped. |
+| Gmail privilege/ownership regression | PASS locally | The suite independently checks owner equals the migration connection role, no PUBLIC/anon/authenticated EXECUTE, service_role EXECUTE, hardened SECURITY DEFINER paths, and denied RPC calls as anon and authenticated. |
 | Fresh ordered migration-chain check | PASS | On a new disposable local PostgreSQL database, applied `schema.sql`, legacy migration, and migrations 001–009 in order; confirmed one resume update trigger, zero duplicate triggers, and the migration 009 attestation table, then dropped the test database. |
 | Migration-order regression / negative control | PASS | Root tests exercise isolated workspace creation, base/legacy/001–009 order, future timestamped migration order, exact-once content copying, repeat staging, source preservation, cleanup after failure, and rejection of the previous workflow shape. |
 | Isolated Supabase workspace helper | PASS | Migration regression file: 4/4 tests passed, including three bootstrap cases; the source migration directory is never modified. |
-| Fresh Supabase CLI startup / migration history | NOT VERIFIED | `supabase` and Docker are unavailable locally. The updated hosted workflow has not run. PostgreSQL execution is not equivalent to Supabase CLI startup. |
+| Hosted Supabase CLI startup / migration history | PASS | Run [51738985155](https://github.com/Bavaji12/CareerTrack/actions/runs/51738985155) started the disposable Supabase stack and applied all 11 expected migrations. |
+| Local Supabase CLI startup | NOT VERIFIED | `supabase` and Docker are unavailable locally. Hosted execution is the runtime evidence for startup. |
 | Docker/Compose | NOT VERIFIED | Docker Desktop installation failed; Docker and Docker Compose commands are unavailable. |
-| Hosted GitHub Actions | FAIL | Run [51735646466](https://github.com/Bavaji12/CareerTrack/actions/runs/51735646466) failed during Supabase startup; see the earlier [51733672005](https://github.com/Bavaji12/CareerTrack/actions/runs/51733672005) failure below. |
+| Hosted GitHub Actions | FAIL | Latest run [51738985155](https://github.com/Bavaji12/CareerTrack/actions/runs/51738985155) passed Supabase startup/migrations and failed in the Gmail PostgreSQL suite; worker and Docker/mTLS steps did not run. |
 | Hosted setup steps | PASS | Run 51735646466 successfully checked out the commit, installed Node 24, Supabase CLI 2.84.2, PostgreSQL client, and root npm dependencies. |
 | First hosted migration attempt | FAIL | Run 51733672005 applied timestamped migrations 001–009 before the legacy migration; the legacy migration failed on duplicate trigger `trg_resume_versions_updated_at` (SQLSTATE 42710). |
 | Second hosted migration attempt | FAIL | Run 51735646466: `supabase start` auto-applied migration `20261224000100_careertrack_upgrade.sql` before the workflow's explicit application step and failed because `public.profiles` did not exist (SQLSTATE 42P01). The ordered `psql` step did not execute. |
-| Hosted repository tests/build/lint | NOT VERIFIED | Skipped after Supabase startup failed in run 51735646466. |
-| Hosted PostgreSQL integration suites | NOT VERIFIED | Skipped after Supabase startup failed in run 51735646466. |
-| Hosted Docker image builds and Compose validation | NOT VERIFIED | Skipped after Supabase startup failed in run 51735646466. |
-| Hosted Docker/mTLS runtime probes | NOT VERIFIED | Skipped; no runtime probe executed in either hosted run. |
-| Full Supabase CLI stack | NOT VERIFIED | Run 51735646466 failed before this isolated-workspace correction existed. The new workflow has not run on hosted infrastructure. |
+| Hosted repository tests/build/lint | PASS | Run 51738985155: root tests 47/47; frontend build and lint passed. |
+| Hosted PostgreSQL integration suites | FAIL | Scheduler, replay, and attestation suites passed (1/1 each); Gmail failed (0/1) at the combined privilege/ownership assertion. |
+| Hosted worker tests/typecheck | NOT VERIFIED | Did not run after the Gmail PostgreSQL step failed. |
+| Hosted Docker image builds and Compose validation | NOT VERIFIED | Did not run after the Gmail PostgreSQL step failed. |
+| Hosted Docker/mTLS runtime probes | NOT VERIFIED | Did not run after the Gmail PostgreSQL step failed; no runtime probe is inferred from unit tests. |
+| Full Supabase CLI stack | PASS for startup/migrations | Run 51738985155 confirms the disposable Supabase stack started and the complete expected migration chain applied. Later CI steps remain subject to their separate results. |
 | Remote migration history | BLOCKED | Requires owner-approved remote project access. |
 
 ## 5. PostgreSQL requirements
@@ -125,13 +134,40 @@ npm run test:submission-attestation-postgres
 npm run test:gmail-postgres
 ```
 
-The Gmail integration suite was corrected to expect migration 009's
-`finish_application_execution_task(uuid,uuid,text,integer,jsonb)` signature
-instead of migration 007's replaced signature.
+Hosted run 51738985155 passed the first three PostgreSQL suites and failed the
+Gmail suite at a combined assertion that required 14 privileged functions to
+be service-role executable, inaccessible to `anon`/`authenticated`, and owned
+by a superuser. Supabase's local Postgres bootstrap demotes the `postgres`
+role to `NOSUPERUSER` (while retaining `BYPASSRLS`); migration-created
+functions are owned by that migration role. Thus the superuser conjunct was
+an invalid environment assumption, not a reason to broaden function grants or
+change Gmail behavior. The combined hosted assertion did not report each
+conjunct separately, so the hosted failure alone cannot prove the status of
+every ACL; the updated local test checks each property and function
+individually.
 
-Results for this task: all four suites passed, 1/1 each, 4 passed total,
-0 failed, 0 skipped. This is PostgreSQL integration verification, not a full
-Supabase container-stack or CLI migration-history verification.
+Supabase's Postgres bootstrap source documents both relevant facts:
+[`10000000000000_demote-postgres.sql`](https://github.com/supabase/postgres/blob/b097f868123dd2673b2de1b434cf2064ebbad5a8/migrations/db/migrations/10000000000000_demote-postgres.sql)
+sets `NOSUPERUSER` while retaining `BYPASSRLS`, and
+[`20230201083204_grant_auth_roles_to_postgres.sql`](https://github.com/supabase/postgres/blob/b097f868123dd2673b2de1b434cf2064ebbad5a8/migrations/db/migrations/20230201083204_grant_auth_roles_to_postgres.sql)
+grants `anon`, `authenticated`, and `service_role` to `postgres`. The latter
+lets the integration connection explicitly `SET ROLE` for real negative
+authorization checks without changing application grants.
+
+The local test now verifies each function is owned by the migration connection
+role, that `PUBLIC`, `anon`, and `authenticated` lack EXECUTE, and that
+`service_role` has EXECUTE. It explicitly tests unauthorized RPC calls as both
+`anon` and `authenticated`, even when the JWT role claim is forged as
+`service_role`. It does not require the owner to be a superuser. Gmail remains
+manual-review-only; no migration or function definition was changed.
+
+Local Gmail PostgreSQL verification after the assertion correction: 1 passed,
+0 failed, 0 skipped. The full four-suite rerun is recorded in the final
+verification table below. Local PostgreSQL runs as a superuser, unlike the
+Supabase hosted migration role, so the local test intentionally asserts
+ownership by the migration connection role rather than requiring either
+`rolsuper=true` or `rolsuper=false`. Hosted rerun is still required to confirm
+the role-specific result on Supabase.
 
 Only disposable local PostgreSQL at `127.0.0.1:54322` was accessed; no
 production database was accessed.
@@ -157,7 +193,7 @@ error `4294967291` and Docker/Compose did not become available. Current
 C: drive has approximately 0.1 GB free.
 
 The hosted workflow also includes synthetic mTLS and network probes, but those
-steps have not executed in either recorded hosted run. Docker Desktop
+steps have not executed in any recorded hosted run. Docker Desktop
 installation on this host failed; `docker` and `supabase` are unavailable.
 PostgreSQL CLI access is available on D:.
 
@@ -174,27 +210,34 @@ The CI workflow is designed to:
 9. Clean containers and temporary material on exit.
 
 Hosted run [51733672005](https://github.com/Bavaji12/CareerTrack/actions/runs/51733672005)
-failed on duplicate trigger creation. After publishing the explicit `psql`
-ordering correction, run [51735646466](https://github.com/Bavaji12/CareerTrack/actions/runs/51735646466)
-failed earlier: `supabase start` automatically applied migration 001 before
-the workflow could run its explicit migration step, and `public.profiles` did
-not exist. No downstream tests, Docker image builds, or mTLS probes executed.
-The latest local correction no longer mutates the checkout or relies on an
-exit trap to restore historical migration files. It makes a disposable project
-under `$RUNNER_TEMP` containing the config, schema, and functions but no
-migrations; starts that clean Supabase stack; then copies the schema to a
-first migration and aliases the legacy migration only inside that isolated
-project. It applies the resulting ordered chain using the supported
-`supabase migration up --local` command, checks the database migration history
-against the exact generated version manifest, confirms `public.profiles` and
-the expected single resume trigger, and removes the disposable project with an
-`if: always()` cleanup step. The helper also cleans after its own setup/staging
-errors; runner cancellation cannot corrupt checkout files, and GitHub's
-ephemeral runner discards any remaining temporary workspace.
+failed on duplicate trigger creation. Run [51735646466](https://github.com/Bavaji12/CareerTrack/actions/runs/51735646466)
+failed because `supabase start` applied migration 001 before `public.profiles`
+existed. Latest run [51738985155](https://github.com/Bavaji12/CareerTrack/actions/runs/51738985155)
+verified the corrected startup and migration chain, but failed later in the
+Gmail PostgreSQL suite. Therefore Docker image builds, Compose validation, and
+mTLS/network probes did not execute in that run.
+The published four-file Supabase migration-bootstrap correction does not
+mutate the checkout's historical migrations or rely on an exit trap to
+restore them. It makes a disposable project under `$RUNNER_TEMP` containing
+the config, schema, and functions but no migrations; starts that clean
+Supabase stack; then copies the schema to a first migration and aliases the
+legacy migration only inside that isolated project. It applies the resulting
+ordered chain using the supported `supabase migration up --local` command,
+checks the database migration history against the exact generated version
+manifest, confirms `public.profiles` and the expected single resume trigger,
+and removes the disposable project with an `if: always()` cleanup step. The
+helper also cleans after its own setup/staging errors; runner cancellation
+cannot corrupt checkout files, and GitHub's ephemeral runner discards any
+remaining temporary workspace.
 
-This correction is covered by local helper and workflow regression tests but
-has not been executed by Supabase CLI or hosted CI. No mTLS runtime or
-container-isolation result can be inferred from the local unit tests.
+Hosted run [51738985155](https://github.com/Bavaji12/CareerTrack/actions/runs/51738985155)
+verified that published bootstrap correction started Supabase and applied all
+11 expected migrations. The run later failed in the Gmail PostgreSQL suite,
+so Docker image builds, Compose validation, and runtime mTLS/network probes
+did not execute. The separate two-file Gmail test/report follow-up remains
+local and unpublished: `tests/integration/gmailManualReview.postgres.test.ts`
+and `docs/FINAL_PRODUCTION_READINESS_REPORT.md`. No runtime isolation result
+can be inferred from local unit tests.
 
 ## 7. Migration compatibility
 
@@ -230,31 +273,32 @@ filenames and bytes are left unchanged. The explicit Supabase CLI
 `migration up --local` operation records and applies each staged version once.
 Local tests verify ordering, exact-once copying, idempotent staging, future
 migration ordering, source preservation, failure cleanup, and a negative
-control for the prior startup workflow. Actual CLI startup/history verification
-remains NOT VERIFIED.
+control for the prior startup workflow. Hosted run 51738985155 verifies the
+corrected Supabase CLI startup and migration application; the Gmail test
+failure happened after all expected migrations had been applied.
 
 Separately, the full SQL sequence previously executed successfully in a new
 disposable PostgreSQL 17 database using a Supabase-compatible auth/storage
-harness. The duplicate-trigger check returned one
+harness. That standalone migration run does not itself verify Supabase CLI
+history or container startup. Its duplicate-trigger check returned one
 `trg_resume_versions_updated_at` and zero duplicate triggers; the test
-database was dropped afterward. This does not verify Supabase CLI migration
-history bookkeeping or a full Supabase container stack.
+database was dropped afterward. Hosted CLI verification is recorded above.
 
 Latest local regression results: root suite 47/47; migration regression file
 4/4 (three bootstrap cases and one migration 009 case); worker typecheck
 passed; worker suite 27 passed, 1 Docker-dependent test skipped; and all four
 PostgreSQL integration suites passed 1/1 each. YAML parsing and
-`git diff --check` passed. These results verify the helper and workflow
-structure but not Supabase CLI execution, Docker isolation, host firewall
-behavior, or remote migration history.
+`git diff --check` passed. The local results verify the helper and workflow
+structure; hosted run 51738985155 verifies Supabase CLI startup and migration
+application. Docker isolation, host firewall behavior, and remote production
+migration history remain unverified or owner-controlled.
 Remote history compatibility remains owner-verified only.
 
 ## 8. Remaining external dependencies
 
-- Docker Engine or Docker Desktop with WSL2/Compose support.
-- A full Supabase container stack for hosted-equivalent migration execution.
-- Fresh owner approval before publishing the current four-file CI correction.
-- A successful hosted workflow run with Docker/mTLS probes actually executed.
+- Docker Engine or Docker Desktop with Compose for worker image and runtime probes.
+- Fresh owner approval before publishing the current two-file Gmail test/report correction.
+- A successful hosted workflow rerun with all jobs, including Docker/mTLS probes, actually executed.
 - Owner-approved remote migration-history reconciliation.
 - Real Vercel, Supabase, SMTP and worker secrets when deployment is authorized.
 
@@ -280,18 +324,25 @@ publishing). The two inventories below are the exact commit contents.
 `.env.local` was ignored and excluded. No private-key/certificate artifacts
 or credential-token patterns were found in the published package.
 
-After the second hosted failure, the local correction now contains exactly
-four paths:
+The published Supabase migration-bootstrap correction contains these four
+approved paths and was verified for startup and migration ordering by hosted
+run 51738985155:
 
 - `.github/workflows/security-verification.yml`
 - `scripts/supabase-ci-workspace.mjs`
 - `tests/applicationSubmissionMigration.test.ts`
 - `docs/FINAL_PRODUCTION_READINESS_REPORT.md`
 
-These changes are not staged, committed, or pushed. They require fresh owner
-approval before publishing and rerunning hosted verification. The new script
-is an intentional untracked source file, not a generated artifact. The
-four-file list above is the complete approval set for this correction.
+The current, separate Gmail follow-up has exactly two modified files:
+
+- `tests/integration/gmailManualReview.postgres.test.ts`
+- `docs/FINAL_PRODUCTION_READINESS_REPORT.md`
+
+These two files are not staged, committed, or pushed and require separate
+owner approval before publication. No migration or application function was
+changed. The test correction replaces the invalid superuser ownership
+assumption with ownership-by-migration-role checks and independently asserts
+the service-only execution grants.
 
 Ignored entries reported by Git: `.env.local`, `.vercel/`, `dist/`,
 `node_modules/`, `supabase/.temp/`, and
