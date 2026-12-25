@@ -134,6 +134,7 @@ export interface DiscoveredJob {
   deadline: string | null
   application_url: string
   source_platform: string
+  canonical_url?: string | null
   discovered_at: string
   saved: boolean
   created_at: string
@@ -160,12 +161,18 @@ export interface JobPreference {
   user_id: string
   preferred_locations: string[]
   preferred_categories: string[]
+  preferred_companies: string[]
+  job_titles: string[]
   preferred_skills: string[]
   employment_types: string[]
   work_modes: string[]
+  graduation_year: string
+  experience_level: string
+  daily_application_limit: number
   salary_expectation: string
   match_threshold: number
-  schedule: 'Daily' | 'Twice daily' | 'Weekly'
+  schedule: 'Daily' | 'Twice daily' | 'Weekly' | 'Manual campaign'
+  search_frequency: 'Daily' | 'Twice daily' | 'Weekly' | 'Manual campaign'
   enabled: boolean
   created_at: string
   updated_at: string
@@ -192,6 +199,57 @@ export interface AutomationRun {
   error: string
   started_at: string
   completed_at: string | null
+}
+
+export interface AgentCampaign {
+  id: string
+  user_id: string
+  status: string
+  current_agent: string
+  total_jobs: number
+  jobs_analyzed: number
+  jobs_eligible: number
+  applications_prepared: number
+  applications_submitted: number
+  applications_awaiting_user: number
+  applications_failed: number
+  daily_application_limit: number
+  configuration: Record<string, unknown>
+  error: string
+  started_at: string
+  paused_at: string | null
+  completed_at: string | null
+  created_at: string
+  updated_at: string
+}
+
+export interface AgentExecutionLog {
+  id: string
+  campaign_id: string
+  user_id: string
+  task_id: string | null
+  agent_name: string
+  platform: string
+  event: string
+  status: string
+  detail: string
+  created_at: string
+}
+
+export interface ConnectedAccount {
+  id: string
+  user_id: string
+  provider: string
+  account_identifier: string
+  connection_method: string
+  connection_status: string
+  integration_available: boolean
+  last_synced_at: string | null
+  health_message: string
+  error_status: string
+  authorized_scopes: string[]
+  created_at: string
+  updated_at: string
 }
 
 export interface Application {

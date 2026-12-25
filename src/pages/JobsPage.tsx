@@ -8,10 +8,11 @@ import { EmptyState, LoadingSpinner } from '@/components/ui/Feedback'
 import { useAuth } from '@/contexts/AuthContext'
 import { createApplication } from '@/lib/api'
 import { supabase } from '@/lib/supabase'
+import { canonicalizeJobUrl } from '@/lib/jobUrls'
 import { getErrorMessage } from '@/lib/utils'
 import type { DiscoveredJob, JobMatchResult } from '@/types/database'
 
-const SOURCES = ['LinkedIn','Naukri','Indeed','Internshala','Unstop','Other']
+const SOURCES = ['LinkedIn','Naukri','Indeed','Internshala','Unstop','Company Website','Other']
 
 export function JobsPage() {
   const { user, profile } = useAuth()
@@ -44,10 +45,14 @@ export function JobsPage() {
 
   const calculateMatch = async (job: DiscoveredJob) => {
     if (!user) return
-    const { data: skillRows } = await supabase
+    const { data: skillRows, error: skillsError } = await supabase
       .from('user_skills')
       .select('name')
       .eq('user_id', user.id)
+    if (skillsError) {
+      toast.error(getErrorMessage(skillsError))
+      return
+    }
     const profileSkills = (skillRows || []).map((row) => String(row.name).toLowerCase())
     const required = job.required_skills.map((skill) => skill.toLowerCase())
     const matching = job.required_skills.filter((skill) => profileSkills.includes(skill.toLowerCase()))
@@ -104,7 +109,19 @@ export function JobsPage() {
       toast.error('Job title, company, and application URL are required.')
       return
     }
-    const externalId = `${form.source_platform}-${form.application_url}`
+    let applicationUrl: URL
+    try {
+      applicationUrl = new URL(form.application_url)
+    } catch {
+      toast.error('Enter a valid HTTPS application URL.')
+      return
+    }
+    if (applicationUrl.protocol !== 'https:' || applicationUrl.username || applicationUrl.password) {
+      toast.error('Application links must use HTTPS and cannot contain embedded credentials.')
+      return
+    }
+    const canonicalUrl = canonicalizeJobUrl(applicationUrl.toString())
+    const externalId = `${form.source_platform}-${canonicalUrl}`
     const { error } = await supabase.from('discovered_jobs').insert({
       user_id: user.id,
       external_job_id: externalId,
@@ -117,10 +134,12 @@ export function JobsPage() {
       experience: form.experience,
       required_skills: form.skills.split(',').map((item) => item.trim()).filter(Boolean),
       description: form.description,
-      application_url: form.application_url,
+      application_url: applicationUrl.toString(),
+      canonical_url: canonicalUrl,
       source_platform: form.source_platform,
     })
-    if (error) toast.error(getErrorMessage(error))
+    if (error?.code === '23505') toast.error('This application URL is already saved.')
+    else if (error) toast.error(getErrorMessage(error))
     else {
       toast.success('Job saved. CareerTrack does not claim external submission.')
       setShowAdd(false)
@@ -131,46 +150,54 @@ export function JobsPage() {
 
   const prepareApplication = async (job: DiscoveredJob) => {
     if (!user) return
-    const { data: existing } = await supabase
+    const { data: existing, error: existingError } = await supabase
       .from('applications')
       .select('id')
       .eq('user_id', user.id)
       .eq('job_id', job.external_job_id)
       .maybeSingle()
+    if (existingError) {
+      toast.error(getErrorMessage(existingError))
+      return
+    }
     if (existing) {
       toast.info('This job is already in your application tracker.')
       return
     }
-    await createApplication(user.id, {
-      company_name: job.company,
-      company_website: '',
-      company_career_page: job.application_url,
-      job_title: job.title,
-      job_id: job.external_job_id,
-      location: job.location,
-      work_mode: job.work_mode === 'On-site' ? 'Onsite' : (job.work_mode as 'Remote' | 'Hybrid' | 'Onsite' | ''),
-      company_type: '',
-      job_category: 'Other',
-      employment_type: job.job_type === 'Internship' ? 'Internship' : job.job_type === 'Contract' ? 'Contract' : 'Full-Time',
-      expected_ctc: '',
-      offered_ctc: '',
-      eligibility_criteria: matches[job.id]?.eligibility_status || '',
-      graduation_batch: profile?.graduation_batch || '',
-      required_skills: job.required_skills.join(', '),
-      job_description: job.description,
-      application_date: new Date().toISOString().slice(0, 10),
-      application_source: job.source_platform,
-      application_link: job.application_url,
-      application_id: '',
-      resume_version: '',
-      current_status: 'Interested',
-      recruiter_name: '',
-      recruiter_email: '',
-      contact_number: '',
-      notes: 'Prepared from CareerTrack job discovery. Submission is not confirmed.',
-      next_action: 'Open application link and complete the employer-required process',
-    })
-    toast.success('Application record prepared in review mode.')
+    try {
+      await createApplication(user.id, {
+        company_name: job.company,
+        company_website: '',
+        company_career_page: job.application_url,
+        job_title: job.title,
+        job_id: job.external_job_id,
+        location: job.location,
+        work_mode: job.work_mode === 'On-site' ? 'Onsite' : (job.work_mode as 'Remote' | 'Hybrid' | 'Onsite' | ''),
+        company_type: '',
+        job_category: 'Other',
+        employment_type: job.job_type === 'Internship' ? 'Internship' : job.job_type === 'Contract' ? 'Contract' : 'Full-Time',
+        expected_ctc: '',
+        offered_ctc: '',
+        eligibility_criteria: matches[job.id]?.eligibility_status || '',
+        graduation_batch: profile?.graduation_batch || '',
+        required_skills: job.required_skills.join(', '),
+        job_description: job.description,
+        application_date: new Date().toISOString().slice(0, 10),
+        application_source: job.source_platform,
+        application_link: job.application_url,
+        application_id: '',
+        resume_version: '',
+        current_status: 'Interested',
+        recruiter_name: '',
+        recruiter_email: '',
+        contact_number: '',
+        notes: 'Prepared from CareerTrack job discovery. Submission is not confirmed.',
+        next_action: 'Open application link and complete the employer-required process',
+      })
+      toast.success('Application record prepared in review mode.')
+    } catch (error) {
+      toast.error(getErrorMessage(error))
+    }
   }
 
   const visibleJobs = jobs.filter((job) =>
@@ -183,7 +210,7 @@ export function JobsPage() {
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
           <h1 className="text-2xl font-bold tracking-tight text-slate-900 dark:text-white">Find Jobs</h1>
-          <p className="mt-1 text-sm text-slate-500 dark:text-slate-400">Authorized links and manual discoveries only. No bypassed logins or CAPTCHA.</p>
+          <p className="mt-1 text-sm text-slate-500 dark:text-slate-400">Configured public feeds and your manual discoveries. No bypassed logins or CAPTCHA.</p>
         </div>
         <Button onClick={() => setShowAdd((value) => !value)}><Plus className="h-4 w-4" />Add discovered job</Button>
       </div>

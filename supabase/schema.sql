@@ -215,7 +215,7 @@ create trigger trg_reminders_updated_at before update on public.reminders
 create or replace function public.handle_new_user()
 returns trigger
 language plpgsql
-security definer set search_path = public
+security definer set search_path = pg_catalog, pg_temp
 as $$
 begin
   insert into public.profiles (id, full_name, email)
@@ -238,7 +238,7 @@ create trigger on_auth_user_created
 create or replace function public.delete_own_account()
 returns void
 language plpgsql
-security definer set search_path = public, auth
+security definer set search_path = pg_catalog, pg_temp
 as $$
 begin
   if auth.uid() is null then

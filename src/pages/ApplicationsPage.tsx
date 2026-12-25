@@ -30,6 +30,10 @@ import {
   type Application,
   type Interview,
 } from '@/types/database'
+import {
+  requiresManualApplicationConfirmation,
+  requiresTrustedSubmissionAttestation,
+} from '@/lib/applicationSafety'
 
 type ColumnKey =
   | 'company_name'
@@ -178,6 +182,16 @@ export function ApplicationsPage() {
 
   const handleInlineStatusChange = async (app: Application, newStatus: string) => {
     if (!user || newStatus === app.current_status) return
+    if (requiresTrustedSubmissionAttestation(newStatus)) {
+      toast.error('Only a trusted application execution worker can set Application Submitted.')
+      return
+    }
+    if (
+      requiresManualApplicationConfirmation(newStatus)
+      && !window.confirm(
+        'This records your own manual confirmation. CareerTrack cannot independently verify it; a reference you enter is not proof. Continue?',
+      )
+    ) return
     const prev = app.current_status
     setApplications((list) =>
       list.map((item) =>
@@ -568,9 +582,10 @@ export function ApplicationsPage() {
                                   <option
                                     key={st}
                                     value={st}
+                                    disabled={st === 'Application Submitted'}
                                     className="bg-white text-slate-900 dark:bg-slate-900 dark:text-slate-100"
                                   >
-                                    {st}
+                                    {st === 'Applied' ? 'Applied (manual confirmation)' : st}
                                   </option>
                                 ))}
                               </select>

@@ -7,6 +7,11 @@
     "dev": "vite",
     "build": "tsc -b && vite build",
     "lint": "oxlint",
+    "test": "node --experimental-strip-types --test tests/*.test.ts",
+    "test:scheduler-postgres": "node --experimental-strip-types --test tests/integration/scheduledDiscovery.postgres.test.ts",
+    "test:browser-replay-postgres": "node --experimental-strip-types --test tests/integration/applicationExecutionReplay.postgres.test.ts",
+    "test:submission-attestation-postgres": "node --experimental-strip-types --test tests/integration/applicationSubmissionAttestation.postgres.test.ts",
+    "test:gmail-postgres": "node --experimental-strip-types --test tests/integration/gmailManualReview.postgres.test.ts",
     "preview": "vite preview"
   },
   "dependencies": {

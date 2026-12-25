@@ -21,6 +21,7 @@ import {
   Search,
   Bot,
   Target,
+  Link2,
 } from 'lucide-react'
 import { toast } from 'sonner'
 import { Button } from '@/components/ui/Button'
@@ -35,6 +36,7 @@ const NAV_ITEMS = [
   { label: 'Find Jobs', to: '/jobs', icon: Search },
   { label: 'Job Matches', to: '/job-matches', icon: Target },
   { label: 'Automation', to: '/automation', icon: Bot },
+  { label: 'Connected Accounts', to: '/connected-accounts', icon: Link2 },
   { label: 'All Applications', to: '/applications', icon: Table2 },
   { label: 'Add Application', to: '/applications/new', icon: PlusCircle },
   { label: 'Interviews', to: '/interviews', icon: Users },
@@ -76,7 +78,9 @@ export function AppShell() {
             CareerTrack
           </p>
           <p className="text-[11px] font-medium text-slate-500 dark:text-slate-400 truncate">
-            Batch {profile?.graduation_batch || '2027'} CRM
+            {profile?.graduation_batch
+              ? `Batch ${profile.graduation_batch} CRM`
+              : 'Job search workspace'}
           </p>
         </div>
       </div>

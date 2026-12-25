@@ -51,6 +51,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       setSession(data.session)
       setUser(data.session?.user ?? null)
       if (data.session?.user) {
+        setProfile(null)
         fetchProfile(data.session.user.id).finally(() => {
           if (mounted) setLoading(false)
         })
@@ -66,6 +67,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       setSession(newSession)
       setUser(newSession?.user ?? null)
       if (newSession?.user) {
+        setProfile(null)
         fetchProfile(newSession.user.id)
       } else {
         setProfile(null)

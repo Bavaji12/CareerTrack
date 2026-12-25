@@ -23,6 +23,7 @@ import { ResumeManagerPage } from '@/pages/ResumeManagerPage'
 import { JobsPage } from '@/pages/JobsPage'
 import { AutomationPage } from '@/pages/AutomationPage'
 import { AuthCallbackPage } from '@/pages/auth/AuthCallbackPage'
+import { ConnectedAccountsPage } from '@/pages/ConnectedAccountsPage'
 
 export default function App() {
   return (
@@ -60,6 +61,7 @@ export default function App() {
                 <Route path="/jobs" element={<JobsPage />} />
                 <Route path="/job-matches" element={<Navigate to="/jobs" replace />} />
                 <Route path="/automation" element={<AutomationPage />} />
+                <Route path="/connected-accounts" element={<ConnectedAccountsPage />} />
               </Route>
             </Route>
 

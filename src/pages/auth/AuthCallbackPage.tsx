@@ -4,6 +4,7 @@ import { Link } from 'react-router-dom'
 import { AuthLayout } from '@/components/auth/AuthLayout'
 import { Button } from '@/components/ui/Button'
 import { supabase } from '@/lib/supabase'
+import { evaluateEmailConfirmation, hasSupabaseAuthCallbackPayload } from '@/lib/authCallback'
 
 export function AuthCallbackPage() {
   const [status, setStatus] = React.useState<'loading' | 'success' | 'error'>('loading')
@@ -27,21 +28,65 @@ export function AuthCallbackPage() {
         return
       }
 
+      const code = params.get('code')
+      if (code) {
+        const { error } = await supabase.auth.exchangeCodeForSession(code)
+        if (!active) return
+        if (error) {
+          setStatus('error')
+          setMessage(error.message)
+          return
+        }
+      }
+
+      const tokenHash = params.get('token_hash')
+      const otpType = params.get('type')
+      if (tokenHash && otpType) {
+        const supportedType = ['signup', 'email', 'email_change', 'magiclink', 'recovery'].includes(otpType)
+          ? otpType as 'signup' | 'email' | 'email_change' | 'magiclink' | 'recovery'
+          : null
+        if (!supportedType) {
+          if (active) {
+            setStatus('error')
+            setMessage('The confirmation link is invalid or has expired.')
+          }
+          return
+        }
+        const { error } = await supabase.auth.verifyOtp({
+          token_hash: tokenHash,
+          type: supportedType,
+        })
+        if (!active) return
+        if (error) {
+          setStatus('error')
+          setMessage(error.message)
+          return
+        }
+      }
+
+      if (!hasSupabaseAuthCallbackPayload(params, hashParams)) {
+        if (active) {
+          setStatus('error')
+          setMessage('The confirmation link is missing or has expired. Request a new verification email.')
+        }
+        return
+      }
+
       const { data, error } = await supabase.auth.getSession()
       if (!active) return
 
       if (error) {
         setStatus('error')
         setMessage(error.message)
-      } else if (data.session?.user?.email_confirmed_at) {
-        setStatus('success')
-        setMessage('Email confirmed successfully. Your CareerTrack account is now verified.')
-      } else if (params.get('confirmed') === '1') {
-        setStatus('success')
-        setMessage('Email confirmed successfully. Your CareerTrack account is now verified.')
       } else {
-        setStatus('error')
-        setMessage('The confirmation link is invalid or has expired. Request a new verification email.')
+        const result = evaluateEmailConfirmation(params, hashParams, data.session?.user ?? null)
+        if (!result.verified) {
+          setStatus('error')
+          setMessage(result.message)
+          return
+        }
+        setStatus('success')
+        setMessage(result.message)
       }
     }
 

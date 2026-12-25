@@ -41,7 +41,7 @@ const applicationSchema = z.object({
   expected_ctc: z.string().trim().optional().default(''),
   offered_ctc: z.string().trim().optional().default(''),
   eligibility_criteria: z.string().trim().optional().default(''),
-  graduation_batch: z.string().trim().optional().default('2027'),
+  graduation_batch: z.string().trim().optional().default(''),
   required_skills: z.string().trim().optional().default(''),
   job_description: z.string().trim().optional().default(''),
 
@@ -88,15 +88,15 @@ export function ApplicationFormPage() {
       expected_ctc: '',
       offered_ctc: '',
       eligibility_criteria: '',
-      graduation_batch: '2027',
+      graduation_batch: '',
       required_skills: '',
       job_description: '',
       application_date: today,
-      application_source: 'NextWave Genius Plan',
+      application_source: 'Other',
       application_link: '',
       application_id: '',
       resume_version: '',
-      current_status: 'Applied',
+      current_status: 'Interested',
       recruiter_name: '',
       recruiter_email: '',
       contact_number: '',
@@ -139,7 +139,7 @@ export function ApplicationFormPage() {
             expected_ctc: app.expected_ctc || '',
             offered_ctc: app.offered_ctc || '',
             eligibility_criteria: app.eligibility_criteria || '',
-            graduation_batch: app.graduation_batch || '2027',
+            graduation_batch: app.graduation_batch || '',
             required_skills: app.required_skills || '',
             job_description: app.job_description || '',
             application_date: app.application_date,
@@ -185,6 +185,12 @@ export function ApplicationFormPage() {
 
   const onSubmit = async (values: ApplicationFormValues) => {
     if (!user) return
+    if (values.current_status === 'Applied' && previousStatus !== 'Applied') {
+      const confirmed = window.confirm(
+        'This records your own manual confirmation. CareerTrack cannot independently verify it; a reference you enter is not proof. Continue?',
+      )
+      if (!confirmed) return
+    }
     try {
       if (isEdit && id) {
         await updateApplication(id, user.id, values, previousStatus)
@@ -472,8 +478,12 @@ export function ApplicationFormPage() {
               </Label>
               <Select id="current_status" {...form.register('current_status')}>
                 {APPLICATION_STATUSES.map((st) => (
-                  <option key={st} value={st}>
-                    {st}
+                  <option
+                    key={st}
+                    value={st}
+                    disabled={st === 'Application Submitted'}
+                  >
+                    {st === 'Applied' ? 'Applied (manual confirmation)' : st}
                   </option>
                 ))}
               </Select>
@@ -490,10 +500,10 @@ export function ApplicationFormPage() {
             </div>
 
             <div>
-              <Label htmlFor="application_id">Application ID</Label>
+              <Label htmlFor="application_id">User-reported reference (unverified)</Label>
               <Input
                 id="application_id"
-                placeholder="Portal confirmation ID"
+                placeholder="Optional reference for your own records"
                 {...form.register('application_id')}
               />
             </div>

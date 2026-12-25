@@ -1,0 +1,153 @@
+services:
+  trusted-worker:
+    build:
+      context: ../../..
+      dockerfile: workers/application-browser-worker/Dockerfile
+      target: trusted-worker
+    container_name: careertrack-trusted-worker
+    restart: "no"
+    init: true
+    read_only: true
+    tmpfs:
+      - /tmp:rw,nosuid,nodev,size=256m
+    mem_limit: 1g
+    cpus: 1
+    pids_limit: 256
+    cap_drop: [ALL]
+    security_opt:
+      - no-new-privileges:true
+    environment:
+      SUPABASE_URL: ${SUPABASE_URL:?Set the Supabase project URL}
+      SUPABASE_SERVICE_ROLE_KEY_FILE: /run/secrets/supabase_service_role_key
+      APPLICATION_AUTOMATION_SITES_JSON: ${APPLICATION_AUTOMATION_SITES_JSON:-[]}
+      APPLICATION_TASK_SIGNING_PRIVATE_KEY_FILE: /run/secrets/application_task_signing_private_key
+      BROWSER_RUNNER_URL: https://browser-runner:3001/execute
+      TRUSTED_WORKER_TLS_CERT_FILE: /run/secrets/trusted_worker_tls_cert
+      TRUSTED_WORKER_TLS_KEY_FILE: /run/secrets/trusted_worker_tls_key
+      BROWSER_RUNNER_CLIENT_CA_FILE: /run/secrets/internal_ca_cert
+      BROWSER_RUNNER_SERVER_CA_FILE: /run/secrets/internal_ca_cert
+    secrets:
+      - supabase_service_role_key
+      - application_task_signing_private_key
+      - trusted_worker_tls_cert
+      - trusted_worker_tls_key
+      - internal_ca_cert
+    networks:
+      worker_egress:
+        ipv4_address: 172.30.61.10
+      worker_runner_control:
+        ipv4_address: 172.30.62.10
+        aliases: [trusted-worker]
+    depends_on:
+      - browser-runner
+
+  browser-runner:
+    build:
+      context: ../../..
+      dockerfile: workers/application-browser-worker/Dockerfile
+      target: browser-runner
+    container_name: careertrack-browser-runner
+    restart: "no"
+    init: true
+    read_only: true
+    tmpfs:
+      - /tmp:rw,nosuid,nodev,size=256m
+    shm_size: 1gb
+    mem_limit: 2g
+    cpus: 1
+    pids_limit: 256
+    cap_drop: [ALL]
+    security_opt:
+      - no-new-privileges:true
+    environment:
+      APPLICATION_AUTOMATION_SITES_JSON: ${APPLICATION_AUTOMATION_SITES_JSON:-[]}
+      APPLICATION_TASK_VERIFY_PUBLIC_KEY_FILE: /run/secrets/application_task_verify_public_key
+      BROWSER_EGRESS_PROXY_URL: http://egress-proxy:3128
+      BROWSER_RUNNER_TLS_CERT_FILE: /run/secrets/browser_runner_tls_cert
+      BROWSER_RUNNER_TLS_KEY_FILE: /run/secrets/browser_runner_tls_key
+      TRUSTED_WORKER_CLIENT_CA_FILE: /run/secrets/internal_ca_cert
+      TRUSTED_WORKER_SERVER_CA_FILE: /run/secrets/internal_ca_cert
+    secrets:
+      - application_task_verify_public_key
+      - browser_runner_tls_cert
+      - browser_runner_tls_key
+      - internal_ca_cert
+    networks:
+      worker_runner_control:
+        ipv4_address: 172.30.62.20
+        aliases: [browser-runner]
+      runner_proxy:
+        ipv4_address: 172.30.63.10
+    depends_on:
+      - egress-proxy
+
+  egress-proxy:
+    build:
+      context: ../../..
+      dockerfile: workers/application-browser-worker/Dockerfile
+      target: egress-proxy
+    container_name: careertrack-egress-proxy
+    restart: "no"
+    init: true
+    read_only: true
+    tmpfs:
+      - /tmp:rw,nosuid,nodev,size=32m
+    mem_limit: 256m
+    cpus: 0.5
+    pids_limit: 64
+    cap_drop: [ALL]
+    security_opt:
+      - no-new-privileges:true
+    environment:
+      APPLICATION_AUTOMATION_SITES_JSON: ${APPLICATION_AUTOMATION_SITES_JSON:-[]}
+    networks:
+      runner_proxy:
+        ipv4_address: 172.30.63.20
+      proxy_egress:
+        ipv4_address: 172.30.64.10
+
+networks:
+  worker_runner_control:
+    driver: bridge
+    internal: true
+    enable_ipv6: false
+    ipam:
+      config:
+        - subnet: 172.30.62.0/24
+  runner_proxy:
+    driver: bridge
+    internal: true
+    enable_ipv6: false
+    ipam:
+      config:
+        - subnet: 172.30.63.0/24
+  worker_egress:
+    driver: bridge
+    enable_ipv6: false
+    ipam:
+      config:
+        - subnet: 172.30.61.0/24
+  proxy_egress:
+    driver: bridge
+    enable_ipv6: false
+    ipam:
+      config:
+        - subnet: 172.30.64.0/24
+
+secrets:
+  supabase_service_role_key:
+    file: ${CAREERTRACK_SECRET_DIR:?Set an absolute path for secret files}/supabase_service_role_key
+  application_task_signing_private_key:
+    file: ${CAREERTRACK_SECRET_DIR:?Set an absolute path for secret files}/application_task_signing_private.pem
+  application_task_verify_public_key:
+    file: ${CAREERTRACK_SECRET_DIR:?Set an absolute path for secret files}/application_task_verify_public.pem
+  trusted_worker_tls_cert:
+    file: ${CAREERTRACK_SECRET_DIR:?Set an absolute path for secret files}/trusted-worker.crt
+  trusted_worker_tls_key:
+    file: ${CAREERTRACK_SECRET_DIR:?Set an absolute path for secret files}/trusted-worker.key
+  browser_runner_tls_cert:
+    file: ${CAREERTRACK_SECRET_DIR:?Set an absolute path for secret files}/browser-runner.crt
+  browser_runner_tls_key:
+    file: ${CAREERTRACK_SECRET_DIR:?Set an absolute path for secret files}/browser-runner.key
+  internal_ca_cert:
+    file: ${CAREERTRACK_SECRET_DIR:?Set an absolute path for secret files}/internal-ca.crt

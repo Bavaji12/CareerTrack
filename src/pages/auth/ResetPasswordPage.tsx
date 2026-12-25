@@ -9,6 +9,7 @@ import { AuthLayout } from '@/components/auth/AuthLayout'
 import { Button } from '@/components/ui/Button'
 import { Input, Label } from '@/components/ui/FormControls'
 import { supabase } from '@/lib/supabase'
+import { hasPasswordRecoveryCallbackPayload } from '@/lib/authCallback'
 
 const resetSchema = z
   .object({
@@ -30,6 +31,69 @@ type ResetFormValues = z.infer<typeof resetSchema>
 export function ResetPasswordPage() {
   const navigate = useNavigate()
   const [serverError, setServerError] = React.useState('')
+  const [sessionReady, setSessionReady] = React.useState(false)
+
+  React.useEffect(() => {
+    let active = true
+    const params = new URLSearchParams(window.location.search)
+    const hashParams = new URLSearchParams(window.location.hash.replace(/^#/, '?'))
+    const code = params.get('code')
+    const tokenHash = params.get('token_hash')
+    const otpType = params.get('type')
+    const errorDescription = params.get('error_description') || hashParams.get('error_description')
+
+    const prepareRecoverySession = async () => {
+      if (errorDescription) {
+        if (active) setServerError(errorDescription.replace(/\+/g, ' '))
+        return
+      }
+
+      if (!hasPasswordRecoveryCallbackPayload(params, hashParams)) {
+        if (active) {
+          setServerError('This password reset link is missing or has expired. Request a new reset link.')
+        }
+        return
+      }
+
+      if (code) {
+        const { error } = await supabase.auth.exchangeCodeForSession(code)
+        if (!active) return
+        if (error) {
+          setServerError(error.message)
+          return
+        }
+      }
+
+      if (tokenHash && otpType === 'recovery') {
+        const { error } = await supabase.auth.verifyOtp({
+          token_hash: tokenHash,
+          type: 'recovery',
+        })
+        if (!active) return
+        if (error) {
+          setServerError(error.message)
+          return
+        }
+      }
+
+      const { data, error } = await supabase.auth.getSession()
+      if (!active) return
+      if (error) {
+        setServerError(error.message)
+        return
+      }
+      if (!data.session) {
+        setServerError('This password reset link is invalid or has expired. Request a new reset link.')
+        return
+      }
+      setSessionReady(true)
+    }
+
+    void prepareRecoverySession()
+    return () => {
+      active = false
+    }
+  }, [])
 
   const {
     register,
@@ -41,6 +105,10 @@ export function ResetPasswordPage() {
 
   const onSubmit = async (values: ResetFormValues) => {
     setServerError('')
+    if (!sessionReady) {
+      setServerError('Password reset verification is not ready. Request a new reset link.')
+      return
+    }
     const { error } = await supabase.auth.updateUser({
       password: values.password,
     })
@@ -100,7 +168,7 @@ export function ResetPasswordPage() {
           )}
         </div>
 
-        <Button type="submit" className="w-full" disabled={isSubmitting}>
+        <Button type="submit" className="w-full" disabled={!sessionReady || isSubmitting}>
           {isSubmitting ? (
             <>
               <Loader2 className="h-4 w-4 animate-spin" />

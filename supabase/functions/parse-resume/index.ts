@@ -1,5 +1,5 @@
 // Supabase Edge Function: server-side AI-assisted resume extraction.
-// Deploy with: supabase functions deploy parse-resume --no-verify-jwt
+// Deploy with JWT verification enabled: supabase functions deploy parse-resume
 // Set GEMINI_API_KEY with: supabase secrets set GEMINI_API_KEY=...
 
 import { createClient } from 'npm:@supabase/supabase-js@2'
@@ -84,7 +84,18 @@ Resume:\n${resume_text}`
 
     const parsed = JSON.parse(text)
     if (resume_id) {
-      await supabase.from('resume_versions').update({ parsed_profile: parsed }).eq('id', resume_id).eq('user_id', user.id)
+      const { data: updatedResume, error: updateError } = await supabase.from('resume_versions')
+        .update({ parsed_profile: parsed })
+        .eq('id', resume_id)
+        .eq('user_id', user.id)
+        .select('id')
+        .maybeSingle()
+      if (updateError) throw updateError
+      if (!updatedResume) {
+        return new Response(JSON.stringify({ error: 'Resume not found or not owned by this account' }), {
+          status: 404, headers: { ...corsHeaders, 'Content-Type': 'application/json' },
+        })
+      }
     }
 
     return new Response(JSON.stringify(parsed), {

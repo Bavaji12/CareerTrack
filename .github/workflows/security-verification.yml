@@ -1,0 +1,362 @@
+name: CareerTrack security verification
+
+on:
+  pull_request:
+    paths:
+      - ".github/workflows/security-verification.yml"
+      - "docs/**"
+      - "README.md"
+      - "src/**"
+      - "index.html"
+      - "vite.config.*"
+      - "tsconfig*.json"
+      - ".env.example"
+      - "package.json"
+      - "package-lock.json"
+      - "supabase/**"
+      - "tests/**"
+      - "workers/application-browser-worker/**"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  unit-build-and-disposable-postgres:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+
+      - uses: supabase/setup-cli@v3
+        with:
+          version: 2.84.2
+
+      - name: Install PostgreSQL client
+        run: |
+          sudo apt-get update
+          sudo apt-get install --yes postgresql-client
+
+      - name: Install root dependencies
+        run: npm ci
+
+      - name: Create disposable base-schema migration
+        run: cp supabase/schema.sql supabase/migrations/00000000000000_disposable_test_base.sql
+
+      - name: Start and migrate fresh local Supabase stack
+        run: |
+          supabase start
+          supabase db reset --local --no-seed
+
+      - name: Run repository tests and frontend checks
+        run: |
+          npm test
+          npm run build
+          npm run lint
+
+      - name: Run PostgreSQL integration tests on local disposable database
+        env:
+          CAREERTRACK_ALLOW_LOCAL_POSTGRES_INTEGRATION: "1"
+          CAREERTRACK_REQUIRE_POSTGRES_INTEGRATION: "1"
+          CAREERTRACK_TEST_DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:54322/postgres
+        run: |
+          set -euo pipefail
+          for script in \
+            test:scheduler-postgres \
+            test:browser-replay-postgres \
+            test:submission-attestation-postgres \
+            test:gmail-postgres; do
+            if output="$(npm run "$script" 2>&1)"; then
+              printf '%s\n' "$output"
+            else
+              status=$?
+              printf '%s\n' "$output"
+              exit "$status"
+            fi
+            if grep -Eq '(skipped|skip)[[:space:]]+[1-9][0-9]*|[1-9][0-9]*[[:space:]]+(skipped|skip)' <<<"$output"; then
+              echo "::error::Required PostgreSQL suite $script reported skipped tests."
+              exit 1
+            fi
+          done
+
+      - name: Install browser-worker dependencies
+        run: npm ci --prefix workers/application-browser-worker
+
+      - name: Run browser-worker tests and typecheck
+        working-directory: workers/application-browser-worker
+        env:
+          CAREERTRACK_REQUIRE_COMPOSE_ISOLATION: "1"
+        run: |
+          set -euo pipefail
+          npm run typecheck
+          if output="$(npm test 2>&1)"; then
+            printf '%s\n' "$output"
+          else
+            status=$?
+            printf '%s\n' "$output"
+            exit "$status"
+          fi
+          if grep -Eq '(skipped|skip)[[:space:]]+[1-9][0-9]*|[1-9][0-9]*[[:space:]]+(skipped|skip)' <<<"$output"; then
+            echo "::error::Browser-worker tests reported skipped tests."
+            exit 1
+          fi
+
+      - name: Build all isolated worker images
+        run: |
+          docker build --file workers/application-browser-worker/Dockerfile --target trusted-worker --tag careertrack-trusted-worker:ci .
+          docker build --file workers/application-browser-worker/Dockerfile --target browser-runner --tag careertrack-browser-runner:ci .
+          docker build --file workers/application-browser-worker/Dockerfile --target egress-proxy --tag careertrack-egress-proxy:ci .
+
+      - name: Validate Compose structure with test-only placeholders
+        run: |
+          set -euo pipefail
+          secret_dir="$(mktemp -d)"
+          trap 'rm -rf "$secret_dir"' EXIT
+          for secret in \
+            supabase_service_role_key \
+            application_task_signing_private.pem \
+            application_task_verify_public.pem \
+            trusted-worker.crt \
+            trusted-worker.key \
+            browser-runner.crt \
+            browser-runner.key \
+            internal-ca.crt; do
+            printf 'ci-placeholder-not-a-credential\n' > "$secret_dir/$secret"
+          done
+          CAREERTRACK_SECRET_DIR="$secret_dir" \
+          SUPABASE_URL="https://supabase.example.test" \
+          APPLICATION_AUTOMATION_SITES_JSON="[]" \
+            docker compose --file workers/application-browser-worker/deploy/docker-compose.yml config --quiet
+
+      - name: Generate and verify synthetic runtime certificates
+        run: |
+          set -euo pipefail
+          cert_dir="$(mktemp -d)"
+          trap 'docker compose --file workers/application-browser-worker/deploy/docker-compose.yml down --volumes --remove-orphans >/dev/null 2>&1 || true; rm -rf -- "$cert_dir"' EXIT
+          echo "CAREERTRACK_CERT_DIR=$cert_dir" >> "$GITHUB_ENV"
+          openssl req -x509 -newkey rsa:2048 -nodes -sha256 -days 30 \
+            -subj "/CN=careertrack-ci-ca" \
+            -addext "basicConstraints=critical,CA:TRUE" \
+            -addext "keyUsage=critical,keyCertSign,cRLSign" \
+            -keyout "$cert_dir/internal-ca.key" -out "$cert_dir/internal-ca.crt" >/dev/null 2>&1
+          for identity in trusted-worker browser-runner intruder; do
+            openssl req -newkey rsa:2048 -nodes -sha256 \
+              -subj "/CN=$identity" -addext "subjectAltName=DNS:$identity" \
+              -keyout "$cert_dir/$identity.key" -out "$cert_dir/$identity.csr" >/dev/null 2>&1
+            cat > "$cert_dir/$identity.ext" <<EOF
+          [ ext ]
+          basicConstraints=critical,CA:FALSE
+          keyUsage=critical,digitalSignature,keyEncipherment
+          extendedKeyUsage=serverAuth,clientAuth
+          subjectAltName=DNS:$identity
+          EOF
+            openssl x509 -req -sha256 -days 30 \
+              -in "$cert_dir/$identity.csr" \
+              -CA "$cert_dir/internal-ca.crt" -CAkey "$cert_dir/internal-ca.key" -CAcreateserial \
+              -extfile "$cert_dir/$identity.ext" -extensions ext \
+              -out "$cert_dir/$identity.crt" >/dev/null 2>&1
+          done
+          mkdir -p "$cert_dir/newcerts"
+          : > "$cert_dir/index.txt"
+          printf '1000\n' > "$cert_dir/serial"
+          cat > "$cert_dir/ca.cnf" <<EOF
+          [ ca ]
+          default_ca = CA_default
+
+          [ CA_default ]
+          database = $cert_dir/index.txt
+          serial = $cert_dir/serial
+          new_certs_dir = $cert_dir/newcerts
+          private_key = $cert_dir/internal-ca.key
+          certificate = $cert_dir/internal-ca.crt
+          default_md = sha256
+          policy = policy_any
+
+          [ policy_any ]
+          commonName = supplied
+          EOF
+          openssl req -newkey rsa:2048 -nodes -sha256 \
+            -subj "/CN=expired-worker" -addext "subjectAltName=DNS:expired-worker" \
+            -keyout "$cert_dir/expired-worker.key" -out "$cert_dir/expired-worker.csr" >/dev/null 2>&1
+          cat > "$cert_dir/expired-worker.ext" <<EOF
+          [ ext ]
+          basicConstraints=critical,CA:FALSE
+          keyUsage=critical,digitalSignature,keyEncipherment
+          extendedKeyUsage=serverAuth,clientAuth
+          subjectAltName=DNS:expired-worker
+          EOF
+          openssl ca -batch -config "$cert_dir/ca.cnf" \
+            -startdate 20200101000000Z -enddate 20210101000000Z \
+            -in "$cert_dir/expired-worker.csr" -out "$cert_dir/expired-worker.crt" \
+            -extfile "$cert_dir/expired-worker.ext" -extensions ext >/dev/null 2>&1
+          cp "$cert_dir/trusted-worker.key" "$cert_dir/application_task_signing_private.pem"
+          openssl rsa -in "$cert_dir/application_task_signing_private.pem" -pubout \
+            -out "$cert_dir/application_task_verify_public.pem" >/dev/null 2>&1
+          printf 'synthetic-ci-service-role-key\n' > "$cert_dir/supabase_service_role_key"
+
+          openssl verify -CAfile "$cert_dir/internal-ca.crt" \
+            "$cert_dir/internal-ca.crt" \
+            "$cert_dir/trusted-worker.crt" \
+            "$cert_dir/browser-runner.crt" \
+            "$cert_dir/intruder.crt" >/dev/null
+          openssl verify -no_check_time -CAfile "$cert_dir/internal-ca.crt" \
+            "$cert_dir/expired-worker.crt" >/dev/null
+          openssl x509 -checkend 0 -noout -in "$cert_dir/internal-ca.crt" >/dev/null
+          openssl x509 -checkend 0 -noout -in "$cert_dir/trusted-worker.crt" >/dev/null
+          openssl x509 -checkend 0 -noout -in "$cert_dir/browser-runner.crt" >/dev/null
+          now_epoch="$(date -u +%s)"
+          expired_verify_output="$(openssl verify -CAfile "$cert_dir/internal-ca.crt" \
+            -attime "$now_epoch" "$cert_dir/expired-worker.crt" 2>&1 || true)"
+          if ! grep -Eiq "certificate has expired|certificate expired|expired" <<<"$expired_verify_output"; then
+            echo "::error::Expired certificate failed for a reason other than expiration."
+            exit 1
+          fi
+
+          openssl pkey -in "$cert_dir/application_task_signing_private.pem" \
+            -pubout -outform DER -out "$cert_dir/signing-public.der" >/dev/null 2>&1
+          openssl pkey -pubin -in "$cert_dir/application_task_verify_public.pem" \
+            -pubout -outform DER -out "$cert_dir/verification-public.der" >/dev/null 2>&1
+          cmp -s "$cert_dir/signing-public.der" "$cert_dir/verification-public.der" ||
+            { echo "::error::Task signing private key and verification public key do not match."; exit 1; }
+
+          trusted_subject="$(openssl x509 -in "$cert_dir/trusted-worker.crt" -noout -subject -nameopt RFC2253)"
+          browser_subject="$(openssl x509 -in "$cert_dir/browser-runner.crt" -noout -subject -nameopt RFC2253)"
+          [ "$trusted_subject" = "subject=CN=trusted-worker" ] ||
+            { echo "::error::Trusted-worker certificate CN is not exact."; exit 1; }
+          [ "$browser_subject" = "subject=CN=browser-runner" ] ||
+            { echo "::error::Browser-runner certificate CN is not exact."; exit 1; }
+          openssl x509 -in "$cert_dir/trusted-worker.crt" -noout -ext subjectAltName |
+            grep -Fq 'DNS:trusted-worker'
+          openssl x509 -in "$cert_dir/browser-runner.crt" -noout -ext subjectAltName |
+            grep -Fq 'DNS:browser-runner'
+
+          CAREERTRACK_SECRET_DIR="$cert_dir" \
+          SUPABASE_URL="https://supabase.example.test" \
+          APPLICATION_AUTOMATION_SITES_JSON='[{"host":"careers.example.test","provider":"company_careers","automation_permitted":true,"submission_permitted":false,"path_prefixes":["/jobs"]}]' \
+            docker compose --file workers/application-browser-worker/deploy/docker-compose.yml up -d --build trusted-worker browser-runner egress-proxy
+
+          ready=0
+          for _ in $(seq 1 30); do
+            if docker compose --file workers/application-browser-worker/deploy/docker-compose.yml ps --status running --services | grep -qx trusted-worker &&
+               docker compose --file workers/application-browser-worker/deploy/docker-compose.yml ps --status running --services | grep -qx browser-runner &&
+               docker compose --file workers/application-browser-worker/deploy/docker-compose.yml ps --status running --services | grep -qx egress-proxy; then
+              ready=1
+              break
+            fi
+            sleep 2
+          done
+          if [ "$ready" -ne 1 ]; then
+            docker compose --file workers/application-browser-worker/deploy/docker-compose.yml ps
+            docker compose --file workers/application-browser-worker/deploy/docker-compose.yml logs trusted-worker browser-runner egress-proxy
+            echo "::error::Required worker containers did not become ready."
+            exit 1
+          fi
+
+          docker compose --file workers/application-browser-worker/deploy/docker-compose.yml ps
+          docker compose --file workers/application-browser-worker/deploy/docker-compose.yml run --rm --no-deps \
+            -v "$cert_dir:/ci-certs:ro" browser-runner sh -eu -c '
+              missing_log="$(mktemp)"
+              expired_log="$(mktemp)"
+              trap "rm -f \"$missing_log\" \"$expired_log\"" EXIT
+
+              set +e
+              printf "POST /authorize-submit HTTP/1.1\r\nHost: trusted-worker\r\nContent-Type: application/json\r\nContent-Length: 2\r\nConnection: close\r\n\r\n{}" |
+                openssl s_client -quiet -connect trusted-worker:3002 -servername trusted-worker \
+                  -CAfile /ci-certs/internal-ca.crt -verify_return_error >"$missing_log" 2>&1
+              missing_status=$?
+              set -e
+
+              if grep -Eiq "HTTP/[0-9]" "$missing_log"; then
+                echo "::error::Missing certificate probe received an HTTP response instead of TLS rejection."
+                exit 1
+              fi
+              if [ "$missing_status" -eq 0 ]; then
+                echo "::error::Missing certificate probe did not fail TLS authentication."
+                exit 1
+              fi
+              if ! grep -Eiq "certificate required|peer did not return a certificate|no required ssl certificate|alert bad certificate|alert handshake failure.*certificate" "$missing_log"; then
+                echo "::error::Missing certificate probe did not demonstrate a certificate-required TLS alert."
+                exit 1
+              fi
+              if grep -Eiq "connection refused|timed out|name or service not known|host is unreachable|network is unreachable" "$missing_log"; then
+                echo "::error::Missing certificate probe failed due to a container/network error."
+                exit 1
+              fi
+
+              set +e
+              printf "POST /authorize-submit HTTP/1.1\r\nHost: trusted-worker\r\nContent-Type: application/json\r\nContent-Length: 2\r\nConnection: close\r\n\r\n{}" |
+                openssl s_client -quiet -connect trusted-worker:3002 -servername trusted-worker \
+                  -CAfile /ci-certs/internal-ca.crt -verify_return_error \
+                  -cert /ci-certs/expired-worker.crt -key /ci-certs/expired-worker.key >"$expired_log" 2>&1
+              expired_status=$?
+              set -e
+
+              if grep -Eiq "HTTP/[0-9]" "$expired_log"; then
+                echo "::error::Expired certificate probe received an HTTP response instead of TLS rejection."
+                exit 1
+              fi
+              if [ "$expired_status" -eq 0 ]; then
+                echo "::error::Expired certificate probe did not fail TLS authentication."
+                exit 1
+              fi
+              if ! grep -Eiq "certificate expired|certificate has expired|expired certificate|alert certificate expired" "$expired_log"; then
+                echo "::error::Expired certificate probe did not demonstrate certificate-expiration rejection."
+                exit 1
+              fi
+              if grep -Eiq "unable to get local issuer|unknown ca|unable to verify|self[- ]signed|connection refused|timed out|name or service not known|host is unreachable|network is unreachable" "$expired_log"; then
+                echo "::error::Expired certificate probe failed for a CA or network reason instead of expiration."
+                exit 1
+              fi
+            '
+
+          docker compose --file workers/application-browser-worker/deploy/docker-compose.yml run --rm --no-deps \
+            -v "$cert_dir:/ci-certs:ro" browser-runner node -e '
+              const https = require("node:https");
+              const fs = require("node:fs");
+              const net = require("node:net");
+              function request(options) {
+                return new Promise((resolve, reject) => {
+                  const req = https.request(options, (res) => { res.resume(); res.on("end", () => resolve(res.statusCode)); });
+                  req.on("error", reject);
+                  req.setTimeout(5000, () => req.destroy(new Error("mTLS request timeout")));
+                  req.end("{}");
+                });
+              }
+              (async () => {
+                const base = {
+                  host: "trusted-worker", port: 3002, path: "/authorize-submit",
+                  method: "POST", headers: {"content-type":"application/json"},
+                  ca: fs.readFileSync("/ci-certs/internal-ca.crt"),
+                  rejectUnauthorized: true,
+                };
+                const validStatus = await request({
+                  ...base,
+                  cert: fs.readFileSync("/ci-certs/browser-runner.crt"),
+                  key: fs.readFileSync("/ci-certs/browser-runner.key"),
+                });
+                if (validStatus !== 400) throw new Error(`Valid mTLS request got unexpected status ${validStatus}; expected HTTP 400`);
+
+                const intruderStatus = await request({
+                    ...base,
+                    cert: fs.readFileSync("/ci-certs/intruder.crt"),
+                    key: fs.readFileSync("/ci-certs/intruder.key"),
+                  });
+                if (intruderStatus !== 401) throw new Error(`Unauthorized mTLS certificate got status ${intruderStatus}`);
+
+                const socket = net.connect({ host: "169.254.169.254", port: 80 });
+                const blocked = await new Promise((resolve) => {
+                  socket.setTimeout(3000, () => { socket.destroy(); resolve(true); });
+                  socket.once("connect", () => { socket.destroy(); resolve(false); });
+                  socket.once("error", () => resolve(true));
+                });
+                if (!blocked) throw new Error("Browser runner could directly reach cloud metadata");
+                console.log("Runtime mTLS and metadata isolation probes passed");
+              })().catch((error) => { console.error(error); process.exit(1); });
+            '
+
+          docker compose --file workers/application-browser-worker/deploy/docker-compose.yml down --volumes --remove-orphans

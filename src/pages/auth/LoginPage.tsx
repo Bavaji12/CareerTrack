@@ -48,6 +48,12 @@ export function LoginPage() {
       return
     }
 
+    if (values.rememberMe) {
+      localStorage.setItem('careertrack_remember_me', 'true')
+    } else {
+      localStorage.setItem('careertrack_remember_me', 'false')
+    }
+
     const { error } = await supabase.auth.signInWithPassword({
       email: values.email,
       password: values.password,
@@ -62,12 +68,6 @@ export function LoginPage() {
         setServerError(error.message)
       }
       return
-    }
-
-    if (values.rememberMe) {
-      localStorage.setItem('careertrack_remember_me', 'true')
-    } else {
-      localStorage.removeItem('careertrack_remember_me')
     }
 
     toast.success('Welcome back to CareerTrack!')

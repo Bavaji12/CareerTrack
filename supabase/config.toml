@@ -1,0 +1,4 @@
+project_id = "careertrack"
+
+[functions.gmail-oauth-callback]
+verify_jwt = false

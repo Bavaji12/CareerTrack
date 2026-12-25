@@ -9,6 +9,7 @@ import { useAuth } from '@/contexts/AuthContext'
 import { supabase } from '@/lib/supabase'
 import { getErrorMessage } from '@/lib/utils'
 import type { ResumeVersion } from '@/types/database'
+import pdfWorkerUrl from 'pdfjs-dist/build/pdf.worker.min.mjs?url'
 
 const SKILL_NAMES = [
   'JavaScript','TypeScript','React','Next.js','Node.js','Python','Java','C++','C','Go','Rust',
@@ -57,6 +58,7 @@ export function ResumeManagerPage() {
   const [uploading, setUploading] = React.useState(false)
   const [resumes, setResumes] = React.useState<ResumeVersion[]>([])
   const [selectedText, setSelectedText] = React.useState('')
+  const [selectedResumeId, setSelectedResumeId] = React.useState('')
   const [parsed, setParsed] = React.useState<Record<string, unknown>>({})
 
   const load = React.useCallback(async () => {
@@ -77,8 +79,7 @@ export function ResumeManagerPage() {
   const extractText = async (file: File) => {
     if (file.type === 'application/pdf' || file.name.toLowerCase().endsWith('.pdf')) {
       const pdfjs = await import('pdfjs-dist')
-      pdfjs.GlobalWorkerOptions.workerSrc =
-        'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/4.10.38/pdf.worker.min.mjs'
+      pdfjs.GlobalWorkerOptions.workerSrc = pdfWorkerUrl
       const buffer = await file.arrayBuffer()
       const pdf = await pdfjs.getDocument({ data: buffer }).promise
       const parts: string[] = []
@@ -125,7 +126,7 @@ export function ResumeManagerPage() {
         .upload(path, file, { upsert: false })
       if (uploadError) throw uploadError
 
-      const { error: insertError } = await supabase.from('resume_versions').insert({
+      const { data: insertedResume, error: insertError } = await supabase.from('resume_versions').insert({
         user_id: user.id,
         name: file.name.replace(/\.[^.]+$/, ''),
         kind: 'Original',
@@ -136,8 +137,9 @@ export function ResumeManagerPage() {
         extracted_text: text,
         parsed_profile: analysis,
         is_master: false,
-      })
+      }).select('id').single()
       if (insertError) throw insertError
+      setSelectedResumeId(insertedResume.id)
 
       toast.success('Resume uploaded and parsed locally. Review the extracted details before saving.')
       await load()
@@ -150,9 +152,26 @@ export function ResumeManagerPage() {
 
   const saveMasterProfile = async () => {
     if (!user) return
+    if (!selectedResumeId) {
+      toast.error('Upload and review a resume before saving it as your master profile.')
+      return
+    }
     try {
       const fullName = String(parsed.full_name || '')
       const phone = String(parsed.phone || '')
+      const currentMasterId = resumes.find((resume) => resume.is_master)?.id || null
+      const { data: automationSettings, error: settingsError } = await supabase.from('automation_settings')
+        .select('default_resume_id')
+        .eq('user_id', user.id)
+        .maybeSingle()
+      if (settingsError) throw settingsError
+      if (!automationSettings?.default_resume_id || automationSettings.default_resume_id === currentMasterId) {
+        const { error: defaultResumeError } = await supabase.from('automation_settings')
+          .update({ default_resume_id: selectedResumeId })
+          .eq('user_id', user.id)
+        if (defaultResumeError) throw defaultResumeError
+      }
+
       const { error } = await supabase.from('profiles').upsert({
         id: user.id,
         email: user.email || '',
@@ -168,13 +187,25 @@ export function ResumeManagerPage() {
 
       const skills = parsed.skills as string[] || []
       if (skills.length) {
-        await supabase.from('user_skills').upsert(
+        const { error: skillsError } = await supabase.from('user_skills').upsert(
           skills.map((name) => ({ user_id: user.id, category: 'Technical', name, source: 'resume' })),
           { onConflict: 'user_id,category,name' }
         )
+        if (skillsError) throw skillsError
       }
 
+      const { error: resumeError } = await supabase.from('resume_versions')
+        .update({ is_master: false })
+        .eq('user_id', user.id)
+      if (resumeError) throw resumeError
+      const { error: masterError } = await supabase.from('resume_versions')
+        .update({ is_master: true })
+        .eq('id', selectedResumeId)
+        .eq('user_id', user.id)
+      if (masterError) throw masterError
+
       toast.success('Reviewed profile information saved as your master profile.')
+      await load()
     } catch (error) {
       toast.error(getErrorMessage(error))
     }
@@ -189,7 +220,16 @@ export function ResumeManagerPage() {
   }
 
   const deleteResume = async (resume: ResumeVersion) => {
-    await supabase.storage.from('careertrack-resumes').remove([resume.storage_path])
+    const { error: storageError } = await supabase.storage.from('careertrack-resumes').remove([resume.storage_path])
+    if (storageError) {
+      toast.error(getErrorMessage(storageError))
+      return
+    }
+    if (selectedResumeId === resume.id) {
+      setSelectedResumeId('')
+      setSelectedText('')
+      setParsed({})
+    }
     const { error } = await supabase.from('resume_versions').delete().eq('id', resume.id).eq('user_id', user?.id)
     if (error) toast.error(getErrorMessage(error))
     else {

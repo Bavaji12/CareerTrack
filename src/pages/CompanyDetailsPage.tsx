@@ -24,6 +24,7 @@ import { Button } from '@/components/ui/Button'
 import { Card, CardContent, CardHeader, CardTitle, StatusBadge } from '@/components/ui/Card'
 import { LoadingSpinner } from '@/components/ui/Feedback'
 import { Input, Label, Select } from '@/components/ui/FormControls'
+import { ApplicationExecutionPanel } from '@/components/applications/ApplicationExecutionPanel'
 import { useAuth } from '@/contexts/AuthContext'
 import {
   deleteDocument,
@@ -217,6 +218,14 @@ export function CompanyDetailsPage() {
           </Link>
         </div>
       </div>
+
+      <ApplicationExecutionPanel
+        applicationId={application.id}
+        applicationLink={application.application_link}
+        applicationSource={application.application_source}
+        currentStatus={application.current_status}
+        onExecutionComplete={() => { void loadAll() }}
+      />
 
       {/* Main Grid */}
       <div className="grid grid-cols-1 gap-6 lg:grid-cols-3">

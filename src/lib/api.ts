@@ -8,6 +8,10 @@ import type {
   Reminder,
   StatusHistoryEntry,
 } from '@/types/database'
+import {
+  requiresManualApplicationConfirmation,
+  requiresTrustedSubmissionAttestation,
+} from '@/lib/applicationSafety'
 
 export async function fetchApplications(userId: string): Promise<Application[]> {
   const { data, error } = await supabase
@@ -38,9 +42,17 @@ export async function createApplication(
   userId: string,
   payload: Omit<Application, 'id' | 'user_id' | 'created_at' | 'updated_at'>
 ): Promise<Application> {
+  if (requiresTrustedSubmissionAttestation(payload.current_status)) {
+    throw new Error('Only a trusted application execution worker can mark an application as Application Submitted.')
+  }
+  const needsManualConfirmation = requiresManualApplicationConfirmation(payload.current_status)
   const { data, error } = await supabase
     .from('applications')
-    .insert({ ...payload, user_id: userId })
+    .insert({
+      ...payload,
+      current_status: needsManualConfirmation ? 'Interested' : payload.current_status,
+      user_id: userId,
+    })
     .select()
     .single()
   if (error) throw new Error(getErrorMessage(error))
@@ -48,13 +60,21 @@ export async function createApplication(
   const app = data as Application
 
   // Record initial status in immutable history
-  await supabase.from('application_status_history').insert({
+  const { error: historyError } = await supabase.from('application_status_history').insert({
     application_id: app.id,
     user_id: userId,
     previous_status: null,
     new_status: app.current_status,
     note: 'Application created',
   })
+  if (historyError) throw new Error(getErrorMessage(historyError))
+
+  if (needsManualConfirmation) {
+    await recordManualApplicationConfirmation(app.id, payload.application_id)
+    const confirmedApplication = await fetchApplicationById(app.id, userId)
+    if (!confirmedApplication) throw new Error('Application was created but could not be reloaded after manual confirmation.')
+    return confirmedApplication
+  }
 
   return app
 }
@@ -65,6 +85,42 @@ export async function updateApplication(
   updates: Partial<Omit<Application, 'id' | 'user_id' | 'created_at' | 'updated_at'>>,
   previousStatus?: string
 ): Promise<Application> {
+  let existingStatus = previousStatus
+  if (updates.current_status !== undefined && existingStatus === undefined) {
+    const { data: existing, error: existingError } = await supabase
+      .from('applications')
+      .select('current_status')
+      .eq('id', id)
+      .eq('user_id', userId)
+      .maybeSingle()
+    if (existingError) throw new Error(getErrorMessage(existingError))
+    existingStatus = existing?.current_status
+  }
+  if (
+    requiresTrustedSubmissionAttestation(updates.current_status || '')
+    && existingStatus !== 'Application Submitted'
+  ) {
+    throw new Error('Only a trusted application execution worker can mark an application as Application Submitted.')
+  }
+
+  const manualTransition = requiresManualApplicationConfirmation(updates.current_status || '')
+    && existingStatus !== 'Applied'
+  if (manualTransition) {
+    const { current_status: _manualStatus, ...applicationUpdates } = updates
+    if (Object.keys(applicationUpdates).length > 0) {
+      const { error } = await supabase
+        .from('applications')
+        .update(applicationUpdates)
+        .eq('id', id)
+        .eq('user_id', userId)
+      if (error) throw new Error(getErrorMessage(error))
+    }
+    await recordManualApplicationConfirmation(id, updates.application_id)
+    const manuallyConfirmed = await fetchApplicationById(id, userId)
+    if (!manuallyConfirmed) throw new Error('Manual confirmation was recorded but the application could not be reloaded.')
+    return manuallyConfirmed
+  }
+
   const { data, error } = await supabase
     .from('applications')
     .update(updates)
@@ -76,21 +132,34 @@ export async function updateApplication(
 
   const updated = data as Application
 
-  if (
-    updates.current_status &&
-    previousStatus !== undefined &&
-    updates.current_status !== previousStatus
-  ) {
+  if (updates.current_status && existingStatus !== undefined && updates.current_status !== existingStatus) {
     await supabase.from('application_status_history').insert({
       application_id: id,
       user_id: userId,
-      previous_status: previousStatus,
+      previous_status: existingStatus,
       new_status: updates.current_status,
-      note: `Status updated from ${previousStatus} to ${updates.current_status}`,
+      note: `Status updated from ${existingStatus} to ${updates.current_status}`,
     })
   }
 
   return updated
+}
+
+async function recordManualApplicationConfirmation(
+  applicationId: string,
+  referenceClaim: string | null | undefined,
+): Promise<void> {
+  const { error } = await supabase.rpc('record_manual_application_confirmation', {
+    p_application_id: applicationId,
+    p_idempotency_key: crypto.randomUUID(),
+    p_reference_claim: referenceClaim || '',
+    p_note: '',
+  })
+  if (error) {
+    throw new Error(
+      `The application record was saved, but manual confirmation was not recorded: ${getErrorMessage(error)}`,
+    )
+  }
 }
 
 export async function deleteApplication(id: string, userId: string): Promise<void> {

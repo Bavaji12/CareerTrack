@@ -13,6 +13,10 @@ import { Card, CardContent, CardHeader, CardTitle, StatusBadge } from '@/compone
 import { LoadingSpinner } from '@/components/ui/Feedback'
 import { useAuth } from '@/contexts/AuthContext'
 import { createApplication, fetchApplications } from '@/lib/api'
+import {
+  requiresManualApplicationConfirmation,
+  requiresTrustedSubmissionAttestation,
+} from '@/lib/applicationSafety'
 import type { Application } from '@/types/database'
 
 interface ParsedRow {
@@ -107,7 +111,7 @@ export function ImportExportPage() {
         'Job Role': 'Software Development Engineer',
         'Applied Date': new Date().toISOString().split('T')[0],
         'Application Source': 'NextWave Genius Plan',
-        'Current Status': 'Applied',
+        'Current Status': 'Interested',
         'Expected CTC': '12 LPA',
         Location: 'Bengaluru',
         'Work Mode': 'Hybrid',
@@ -165,7 +169,7 @@ export function ImportExportPage() {
               r['Application Source'] ?? r['Source'] ?? 'Other'
             ).trim(),
             current_status: String(
-              r['Current Status'] ?? r['Status'] ?? 'Applied'
+              r['Current Status'] ?? r['Status'] ?? 'Interested'
             ).trim(),
             expected_ctc: String(r['Expected CTC'] ?? r['CTC'] ?? '').trim(),
             location: String(r['Location'] ?? '').trim(),
@@ -206,6 +210,18 @@ export function ImportExportPage() {
       toast.error('No new rows to import.')
       return
     }
+    if (toImport.some((row) => requiresTrustedSubmissionAttestation(row.current_status))) {
+      toast.error(
+        'System-verified submissions cannot be imported. Use Applied for a separately identified manual confirmation.',
+      )
+      return
+    }
+    if (
+      toImport.some((row) => requiresManualApplicationConfirmation(row.current_status))
+      && !window.confirm(
+        'Imported Applied rows will be stored as manual, user-reported confirmations, not independently verified submissions. Continue?',
+      )
+    ) return
 
     setImporting(true)
     let count = 0
@@ -225,7 +241,7 @@ export function ImportExportPage() {
           expected_ctc: row.expected_ctc,
           offered_ctc: '',
           eligibility_criteria: '',
-          graduation_batch: '2027',
+          graduation_batch: '',
           required_skills: '',
           job_description: '',
           application_date: row.application_date,

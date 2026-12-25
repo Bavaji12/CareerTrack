@@ -75,7 +75,7 @@ export function RegisterPage() {
         data: {
           full_name: values.fullName,
         },
-        emailRedirectTo: `${getAppUrl()}/auth/callback?confirmed=1`,
+        emailRedirectTo: `${getAppUrl()}/auth/callback`,
       },
     })
 

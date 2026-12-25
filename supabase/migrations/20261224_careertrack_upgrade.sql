@@ -248,7 +248,11 @@ begin
     'job_match_results','automation_settings','automation_runs','application_attempts'
   ] loop
     execute format('alter table public.%I enable row level security', table_name);
-    execute format('drop policy if exists "Users manage own %I" on public.%I', table_name, table_name);
+    execute format(
+      'drop policy if exists %I on public.%I',
+      'Users manage own ' || table_name,
+      table_name
+    );
   end loop;
 end $$;
 

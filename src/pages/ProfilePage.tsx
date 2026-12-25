@@ -21,6 +21,7 @@ import { Modal } from '@/components/ui/Modal'
 import { useAuth } from '@/contexts/AuthContext'
 import { useTheme } from '@/contexts/ThemeContext'
 import { supabase } from '@/lib/supabase'
+import { calculateProfileCompletion } from '@/lib/profileCompletion'
 
 const profileSchema = z.object({
   full_name: z.string().trim().min(2, 'Full name is required'),
@@ -62,6 +63,11 @@ export function ProfilePage() {
   const [deleteOpen, setDeleteOpen] = React.useState(false)
   const [deleteConfirmText, setDeleteConfirmText] = React.useState('')
   const [deleting, setDeleting] = React.useState(false)
+  const completion = calculateProfileCompletion(
+    profile
+      ? { ...profile, email: user?.email || profile.email || '' }
+      : { email: user?.email || '' },
+  )
 
   const profileForm = useForm<ProfileValues>({
     resolver: zodResolver(profileSchema),
@@ -69,8 +75,8 @@ export function ProfilePage() {
       full_name: profile?.full_name || '',
       phone: profile?.phone || '',
       college: profile?.college || '',
-      graduation_batch: profile?.graduation_batch || '2027',
-      target_role: profile?.target_role || 'Software Development Engineer',
+      graduation_batch: profile?.graduation_batch || '',
+      target_role: profile?.target_role || '',
       headline: profile?.headline || '',
       location: profile?.location || '',
       linkedin_url: profile?.linkedin_url || '',
@@ -86,7 +92,7 @@ export function ProfilePage() {
         full_name: profile.full_name || '',
         phone: profile.phone || '',
         college: profile.college || '',
-        graduation_batch: profile.graduation_batch || '2027',
+        graduation_batch: profile.graduation_batch || '',
         target_role: profile.target_role || '',
         headline: profile.headline || '',
         location: profile.location || '',
@@ -110,7 +116,7 @@ export function ProfilePage() {
       full_name: values.full_name,
       phone: values.phone || '',
       college: values.college || '',
-      graduation_batch: values.graduation_batch || '2027',
+      graduation_batch: values.graduation_batch || '',
       target_role: values.target_role || '',
       headline: values.headline || '',
       location: values.location || '',
@@ -173,6 +179,28 @@ export function ProfilePage() {
           Manage your personal details, security preferences, and appearance.
         </p>
       </div>
+
+      <Card>
+        <CardContent className="py-5">
+          <div className="flex items-center justify-between gap-4">
+            <div>
+              <p className="text-sm font-medium text-slate-900 dark:text-white">Profile completion</p>
+              <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">
+                {completion.completed} of {completion.total} profile fields completed
+              </p>
+            </div>
+            <span className="text-2xl font-bold text-indigo-600 dark:text-indigo-400">
+              {completion.percentage}%
+            </span>
+          </div>
+          <div className="mt-3 h-2 overflow-hidden rounded-full bg-slate-100 dark:bg-slate-800">
+            <div
+              className="h-full rounded-full bg-indigo-600 transition-[width]"
+              style={{ width: `${completion.percentage}%` }}
+            />
+          </div>
+        </CardContent>
+      </Card>
 
       {/* Personal Information */}
       <Card>
